@@ -139,6 +139,9 @@ struct ble_ll_iso_big {
     uint8_t cssn : 4;
     uint8_t cssn_next : 4;
     uint8_t ctrl_rx : 1;
+#ifdef MYNEWT_API_test_api
+    uint8_t event_skipped : 1;
+#endif
     uint8_t control_active : 3;
     uint16_t control_instant;
 

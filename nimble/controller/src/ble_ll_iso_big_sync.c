@@ -36,6 +36,9 @@
 #include <nimble/transport.h>
 #include <stdint.h>
 #include <syscfg/syscfg.h>
+#ifdef MYNEWT_API_test_api
+#include "test_api/test_api_hci.h"
+#endif
 
 #if MYNEWT_VAL(BLE_LL_ISO_BROADCAST_SYNC)
 
@@ -250,6 +253,9 @@ ble_ll_iso_big_free(struct ble_ll_iso_big *big)
 
     bis = STAILQ_FIRST(&big->bis_q);
     while (bis != NULL) {
+#ifdef MYNEWT_API_test_api
+        test_api_bis_remove(bis->conn.handle);
+#endif
         ble_ll_iso_conn_reset(&bis->conn);
         STAILQ_REMOVE_HEAD(&big->bis_q, bis_q_next);
         os_memblock_put(&mp_bis, bis);
@@ -630,6 +636,9 @@ biginfo_func(struct ble_ll_sync_sm *syncsm, uint8_t sca, uint32_t sync_ticks,
 
         ble_ll_iso_conn_init(&bis->conn, conn_handle, &bis->rx, NULL);
         ble_ll_iso_rx_init(&bis->rx, &bis->conn, &big->params);
+#ifdef MYNEWT_API_test_api
+        test_api_bis_add(conn_handle, big->iso_interval, big->nse, big->bn, big->irc);
+#endif
 
         u32 &= ~(1 << bis_n);
     }
@@ -708,6 +717,16 @@ fail:
 
 static uint32_t sdu_sync_ref_get(struct ble_ll_iso_big *big);
 static bool ble_ll_iso_big_sync_is_lost(struct ble_ll_iso_big *big);
+
+static void
+bis_rx_event_done(struct ble_ll_iso_big *big, struct ble_ll_iso_bis *bis, bool skipped)
+{
+#ifdef MYNEWT_API_test_api
+    test_api_bis_event_done(bis->conn.handle, skipped,
+                            big->bn - ble_ll_isoal_demux_event_num_pdu(&bis->rx.demux));
+#endif
+    ble_ll_iso_rx_event_done(&bis->rx);
+}
 
 static void
 ble_ll_iso_big_sync_event_done(struct ble_ll_iso_big *big)
@@ -792,7 +811,7 @@ ble_ll_iso_big_sync_event_done(struct ble_ll_iso_big *big)
 
         STAILQ_FOREACH(bis, &big->bis_q, bis_q_next) {
             ble_ll_iso_rx_event_start(&bis->rx, sdu_sync_ref_get(big));
-            ble_ll_iso_rx_event_done(&bis->rx);
+            bis_rx_event_done(big, bis, true);
         }
     }
 
@@ -819,9 +838,16 @@ ble_ll_iso_big_sync_event_done_ev(struct ble_npl_event *ev)
 
     if (!ble_ll_iso_big_term_pending(big)) {
         STAILQ_FOREACH(bis, &big->bis_q, bis_q_next) {
-            ble_ll_iso_rx_event_done(&bis->rx);
+#ifdef MYNEWT_API_test_api
+            bis_rx_event_done(big, bis, big->event_skipped);
+#else
+            bis_rx_event_done(big, bis, false);
+#endif
         }
     }
+#ifdef MYNEWT_API_test_api
+    big->event_skipped = 0;
+#endif
 
     ble_ll_iso_big_sync_event_done(big);
 }
@@ -1036,6 +1062,10 @@ ble_ll_iso_big_sync_rmvd_from_sched(struct ble_ll_iso_big *big)
     STAILQ_FOREACH(bis, &big->bis_q, bis_q_next) {
         ble_ll_iso_rx_event_start(&bis->rx, timestamp);
     }
+
+#ifdef MYNEWT_API_test_api
+    big->event_skipped = 1;
+#endif
 
     ble_ll_iso_big_sync_event_done_to_ll(big);
 }
@@ -1341,6 +1371,20 @@ ble_ll_iso_big_sync_rx_isr_end(uint8_t *rxbuf, struct ble_mbuf_hdr *rxhdr)
         }
     }
 
+#ifdef MYNEWT_API_test_api
+    /* A data PDU not allocated was received before in this event */
+    if (big->rx_bis && !alloc_rxpdu) {
+        test_api_bis_subevent(big->rx_bis->conn.handle, big->rx_bis->chan_idx,
+                              big->rx_bis->g, TEST_API_BIS_RX_DUP, rxhdr->rxinfo.rssi);
+    } else if (big->rx_bis) {
+        test_api_bis_subevent(big->rx_bis->conn.handle, big->rx_bis->chan_idx,
+                              big->rx_bis->g, TEST_API_BIS_RX_OK, rxhdr->rxinfo.rssi);
+        if (rxpdu == NULL) {
+            test_api_bis_rx_undo(big->rx_bis->conn.handle);
+        }
+    }
+#endif
+
     if (rxpdu && big->ctrl_rx) {
         big->cssn = big->cssn_next;
     }
@@ -1389,6 +1433,15 @@ ble_ll_iso_big_sync_rx_isr_early_end(uint8_t *rxbuf, struct ble_mbuf_hdr *rxhdr)
 
     if (data_subevent && !crc_ok) {
         big->bis->rx.link_quality.crc_error_pkts++;
+#ifdef MYNEWT_API_test_api
+        test_api_bis_subevent(big->bis->conn.handle, big->bis->chan_idx,
+                              big->bis->g, TEST_API_BIS_RX_CRC_ERR,
+                              rxhdr->rxinfo.rssi);
+    } else if (data_subevent && !mic_ok) {
+        test_api_bis_subevent(big->bis->conn.handle, big->bis->chan_idx,
+                              big->bis->g, TEST_API_BIS_RX_MIC_FAIL,
+                              rxhdr->rxinfo.rssi);
+#endif
     }
 
     if (crc_ok && !mic_ok && ble_ll_iso_big_sync_pending(big)) {
@@ -1557,6 +1610,12 @@ ble_ll_iso_big_sync_wfr_timer_exp(void)
     }
 
     /* PDU not received. Mark the subevent as done, prepare for the next RX if needed. */
+#ifdef MYNEWT_API_test_api
+    if (big->subevents_rem > 0) {
+        test_api_bis_subevent(big->bis->conn.handle, big->bis->chan_idx,
+                              big->bis->g, TEST_API_BIS_RX_MISSED, 0);
+    }
+#endif
     rc = ble_ll_iso_big_sync_subevent_done(big);
     if (rc != 0) {
         goto event_done;
