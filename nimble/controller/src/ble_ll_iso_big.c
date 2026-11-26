@@ -80,6 +80,7 @@ static int32_t big_padv_offset = MYNEWT_VAL(BLE_LL_ISO_BIG_PADV_OFFSET);
 static void
 big_sched_set(struct ble_ll_iso_big *big)
 {
+    uint32_t duration_us;
     uint32_t offset_us;
 
     big->sch.start_time = big->anchor_base_ticks;
@@ -98,8 +99,13 @@ big_sched_set(struct ble_ll_iso_big *big)
         big->anchor_offset = 0;
     }
 
-    big->sch.end_time = big->sch.start_time +
-                        ble_ll_tmr_u2t_up(big->sync_delay + big->control_pdu_us) + 1;
+    duration_us = big->sync_delay;
+    if (big->control_pdu_us) {
+        /* The Control subevent starts T_MSS after the last BIS PDU */
+        duration_us += BLE_LL_MSS + big->control_pdu_us;
+    }
+
+    big->sch.end_time = big->sch.start_time + ble_ll_tmr_u2t_up(duration_us) + 1;
     big->sch.start_time -= g_ble_ll_sched_offset_ticks;
 }
 
