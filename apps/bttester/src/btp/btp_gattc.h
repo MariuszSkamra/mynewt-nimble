@@ -191,11 +191,16 @@ struct btp_gattc_disc_prim_svcs_rp {
 #define BTP_GATTC_DISC_PRIM_UUID_RP    0x82
 
 #define BTP_GATTC_FIND_INCLUDED_RP    0x83
+struct btp_gattc_included {
+    uint16_t included_handle;
+    uint8_t type;
+    struct btp_gatt_service service;
+} __packed;
 struct btp_gattc_find_included_rp {
     ble_addr_t address;
     uint8_t status;
     uint8_t services_count;
-    struct btp_gatt_included included[0];
+    struct btp_gattc_included included[0];
 } __packed;
 
 #define BTP_GATTC_DISC_ALL_CHRC_RP    0x84

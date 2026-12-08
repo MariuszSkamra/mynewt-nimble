@@ -329,7 +329,7 @@ find_included_cb(uint16_t conn_handle,
                  const struct ble_gatt_svc *gatt_svc, void *arg)
 {
     struct btp_gattc_find_included_rp *rp;
-    struct btp_gatt_included *included;
+    struct btp_gattc_included *included;
     const ble_uuid_any_t *uuid;
     int service_handle = (int) arg;
     uint8_t uuid_length;
@@ -395,6 +395,7 @@ find_included_cb(uint16_t conn_handle,
 
     included->included_handle = htole16(service_handle + 1 +
                                                 rp->services_count);
+    included->type = BTP_GATT_SERVICE_PRIMARY;
     included->service.start_handle = htole16(gatt_svc->start_handle);
     included->service.end_handle = htole16(gatt_svc->end_handle);
     included->service.uuid_length = uuid_length;
