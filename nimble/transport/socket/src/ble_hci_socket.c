@@ -625,7 +625,7 @@ ble_hci_sock_config(void)
     struct ble_hci_sock_state *bhss = &ble_hci_sock_state;
     struct sockaddr_in sin;
     ble_npl_time_t timeout;
-    int s;
+    int s = -1;
     int rc;
 
     memset(&sin, 0, sizeof(sin));
