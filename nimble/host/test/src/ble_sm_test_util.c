@@ -495,6 +495,7 @@ ble_sm_test_util_init_good(struct ble_sm_test_params *params,
     ble_hs_cfg.sm_sc = !!(out_us->pair_cmd->authreq & BLE_SM_PAIR_AUTHREQ_SC);
     ble_hs_cfg.sm_keypress =
         !!(out_us->pair_cmd->authreq & BLE_SM_PAIR_AUTHREQ_KEYPRESS);
+    ble_hs_cfg.sm_max_key_size = out_us->pair_cmd->max_enc_key_size;
 
     if (we_are_initiator) {
         ble_hs_cfg.sm_our_key_dist = out_us->pair_cmd->init_key_dist;

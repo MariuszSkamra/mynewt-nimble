@@ -636,6 +636,45 @@ TEST_CASE_SELF(ble_sm_test_case_us_fail_inval)
     ble_hs_test_util_assert_mbufs_freed(NULL);
 }
 
+TEST_CASE_SELF(ble_sm_test_case_us_max_key_size)
+{
+    struct ble_sm_test_params params;
+
+    /* The pair request offers the configured maximum key size. */
+    params = (struct ble_sm_test_params){
+        .init_id_addr = { 0xe1, 0xfc, 0xda, 0xf4, 0xb7, 0x6c },
+        .resp_id_addr = { 0x03, 0x02, 0x01, 0x50, 0x13, 0x00 },
+        .pair_req =
+            (struct ble_sm_pair_cmd){
+                         .io_cap = 3,
+                         .oob_data_flag = 0,
+                         .authreq = 0,
+                         .max_enc_key_size = 7,
+                         .init_key_dist = 0,
+                         .resp_key_dist = 0,
+                         },
+        .pair_rsp =
+            (struct ble_sm_pair_cmd){
+                         .io_cap = 0x04,
+                         .oob_data_flag = 0,
+                         .authreq = 0x05,
+                         .max_enc_key_size = 6,
+                         .init_key_dist = 0x07,
+                         .resp_key_dist = 0x07,
+                         },
+        .pair_fail =
+            (struct ble_sm_pair_fail){
+                         .reason = BLE_SM_ERR_ENC_KEY_SZ,
+                         },
+    };
+
+    ble_hs_cfg.sm_max_key_size = 7;
+    ble_sm_test_util_us_fail_inval(&params);
+    ble_hs_cfg.sm_max_key_size = BLE_SM_PAIR_KEY_SZ_MAX;
+
+    ble_hs_test_util_assert_mbufs_freed(NULL);
+}
+
 TEST_SUITE(ble_sm_gen_test_suite)
 {
     ble_sm_test_case_f4();
@@ -652,6 +691,7 @@ TEST_SUITE(ble_sm_gen_test_suite)
     ble_sm_test_case_peer_fail_inval();
     ble_sm_test_case_peer_lgcy_fail_confirm();
     ble_sm_test_case_us_fail_inval();
+    ble_sm_test_case_us_max_key_size();
     ble_sm_test_case_peer_bonding_bad();
     ble_sm_test_case_conn_broken();
     ble_sm_test_case_peer_sec_req_inval();
