@@ -1673,7 +1673,7 @@ ble_sm_pair_base_fill(struct ble_sm_pair_cmd *cmd)
     cmd->io_cap = ble_hs_cfg.sm_io_cap;
     cmd->oob_data_flag = ble_hs_cfg.sm_oob_data_flag;
     cmd->authreq = ble_sm_build_authreq();
-    cmd->max_enc_key_size = BLE_SM_PAIR_KEY_SZ_MAX;
+    cmd->max_enc_key_size = ble_hs_cfg.sm_max_key_size;
 }
 
 static void

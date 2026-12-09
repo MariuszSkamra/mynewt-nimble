@@ -193,6 +193,13 @@ syscfg.defs:
             Minimum encryption key size accepted during pairing.
         value: 7
         range: 7..16
+    BLE_SM_MAX_KEY_SIZE:
+        description: >
+            Maximum encryption key size set in Pairing Request/Response.
+        value: 16
+        range: 7..16
+        restrictions:
+            - 'BLE_SM_MAX_KEY_SIZE >= BLE_SM_MIN_KEY_SIZE'
     BLE_SM_SC_DEBUG_KEYS:
         description: >
             Enable SM debug mode. In this mode SM uses predefined DH key pair as

@@ -30,4 +30,5 @@ struct ble_hs_cfg ble_hs_cfg = {
     .sm_keypress = MYNEWT_VAL(BLE_SM_KEYPRESS),
     .sm_our_key_dist = MYNEWT_VAL(BLE_SM_OUR_KEY_DIST),
     .sm_their_key_dist = MYNEWT_VAL(BLE_SM_THEIR_KEY_DIST),
+    .sm_max_key_size = MYNEWT_VAL(BLE_SM_MAX_KEY_SIZE),
 };

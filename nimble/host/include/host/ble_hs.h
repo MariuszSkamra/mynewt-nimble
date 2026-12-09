@@ -325,6 +325,13 @@ struct ble_hs_cfg {
     /** @brief Security Manager Remote Key Distribution Mask */
     uint8_t sm_their_key_dist;
 
+    /** @brief Security Manager Maximum Encryption Key Size
+     *
+     * The Maximum Encryption Key Size in octets (7 to 16) set in Pairing
+     * Request/Response.
+     */
+    uint8_t sm_max_key_size;
+
     /** @brief Stack reset callback
      *
      * This callback is executed when the host resets itself and the controller
