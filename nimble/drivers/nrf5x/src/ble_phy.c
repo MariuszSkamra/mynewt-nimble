@@ -56,6 +56,13 @@
 #include <nrf_erratas.h>
 #include "phy_priv.h"
 
+#if defined(NRF5340_XXAA)
+#define PHY_CCM_HEADERMASK  (NRF_CCM->HEADERMASK)
+#elif BABBLESIM
+/* BabbleSim's CCM model is nRF52833's, which has HEADERMASK (not in nRF52832's MDK) */
+#define PHY_CCM_HEADERMASK  (*(volatile uint32_t *)((uintptr_t)NRF_CCM + 0x520))
+#endif
+
 #ifndef min
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #endif
@@ -1837,8 +1844,8 @@ ble_phy_encrypt_enable(const uint8_t *key)
     g_ble_phy_data.phy_encrypted = 1;
     NRF_AAR->ENABLE = AAR_ENABLE_ENABLE_Disabled;
     NRF_CCM->ENABLE = CCM_ENABLE_ENABLE_Enabled;
-#ifdef NRF5340_XXAA
-    NRF_CCM->HEADERMASK = BLE_LL_PDU_HEADERMASK_DATA;
+#ifdef PHY_CCM_HEADERMASK
+    PHY_CCM_HEADERMASK = BLE_LL_PDU_HEADERMASK_DATA;
 #endif
 #if PHY_USE_HEADERMASK_WORKAROUND
     g_ble_phy_data.phy_headermask = BLE_LL_PDU_HEADERMASK_DATA;
@@ -1848,8 +1855,8 @@ ble_phy_encrypt_enable(const uint8_t *key)
 void
 ble_phy_encrypt_header_mask_set(uint8_t mask)
 {
-#ifdef NRF5340_XXAA
-    NRF_CCM->HEADERMASK = mask;
+#ifdef PHY_CCM_HEADERMASK
+    PHY_CCM_HEADERMASK = mask;
 #endif
 #if PHY_USE_HEADERMASK_WORKAROUND
     g_ble_phy_data.phy_headermask = mask;
