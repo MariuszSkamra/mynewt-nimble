@@ -502,16 +502,25 @@ big_sync_sched_set(struct ble_ll_iso_big *big, uint32_t offset_us,
 /* Schedules the BIG event at offset_us from the anchor base: it gives up its
  * last data subevents, and its control subevent, rather than preempt a
  * periodic sync (e.g. the BIG's own train, its AUX_SYNC_IND right after the
- * BIG event), and preempts it only if even its first subevent doesn't fit.
+ * BIG event). It keeps the first BN subevents of each BIS, the only ones that
+ * may carry each payload of the event, and preempts the periodic sync if
+ * they don't fit.
  * -> 0, -1 if not scheduled, or -2 if the window widening is too large.
  */
 static int
 big_sync_sched(struct ble_ll_iso_big *big, uint32_t offset_us)
 {
+    uint16_t max_skip;
     uint16_t skip;
     int rc;
 
-    for (skip = 0; skip < big->num_bis * big->nse; skip++) {
+    if (big->interleaved) {
+        max_skip = big->num_bis * (big->nse - big->bn);
+    } else {
+        max_skip = big->nse - big->bn;
+    }
+
+    for (skip = 0; skip <= max_skip; skip++) {
         rc = big_sync_sched_set(big, offset_us, skip);
         if (rc != 0) {
             return rc < 0 ? -2 : -1;
