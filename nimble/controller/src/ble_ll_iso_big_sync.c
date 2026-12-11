@@ -1508,7 +1508,11 @@ ble_ll_iso_big_sync_rx_isr_early_end(uint8_t *rxbuf, struct ble_mbuf_hdr *rxhdr)
 #endif
     }
 
-    if (crc_ok && !mic_ok && ble_ll_iso_big_sync_pending(big)) {
+    /* Core 7.0 | Vol 6, Part E, 1
+     * In the event of a MIC failure being detected in a Broadcast Isochronous
+     * PDU, synchronization shall be considered lost.
+     */
+    if (crc_ok && !mic_ok && !ble_ll_iso_big_term_pending(big)) {
         big->term_reason = BLE_ERR_CONN_TERM_MIC;
     }
 
@@ -1596,11 +1600,8 @@ ble_ll_iso_big_sync_rx_pdu_in(struct os_mbuf **rxpdu, struct ble_mbuf_hdr *rxhdr
     hdr_byte = rxbuf[0];
     rx_pyld_len = rxbuf[1];
 
-    /* An empty PDU has no MIC, so it does not prove the Broadcast_Code of
-     * an encrypted BIG. A pending termination reports its own status.
-     */
-    if (ble_ll_iso_big_sync_pending(big) && !ble_ll_iso_big_term_pending(big) &&
-        (!big->encrypted || rx_pyld_len > 0)) {
+    /* A pending termination reports its own status */
+    if (ble_ll_iso_big_sync_pending(big) && !ble_ll_iso_big_term_pending(big)) {
         ble_ll_iso_big_sync_done(big, BLE_ERR_SUCCESS);
     }
 
