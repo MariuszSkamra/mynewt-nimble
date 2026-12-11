@@ -2748,6 +2748,16 @@ ble_ll_adv_sm_start_periodic(struct ble_ll_adv_sm *advsm)
     advsm->padv_anchor = ble_ll_tmr_get();
     advsm->padv_anchor_rem_us = 0;
 
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+    /* Periodic advertising enabled again with its BIG still active: keep it
+     * where the BIG was placed relative to it, otherwise BIG events, which
+     * preempt anything, may overlap and preempt every periodic event.
+     */
+    if (advsm->big) {
+        advsm->padv_anchor = ble_ll_iso_big_padv_event_start_get(advsm->big);
+    }
+#endif
+
     ble_ll_adv_sync_schedule(advsm, true);
 }
 

@@ -44,6 +44,9 @@ void ble_ll_iso_big_hci_evt_complete(void);
 
 void ble_ll_iso_big_padv_offset_set(int32_t offset_us);
 
+/* Start of a periodic advertising event placed relative to the BIG event */
+uint32_t ble_ll_iso_big_padv_event_start_get(struct ble_ll_iso_big *big);
+
 void ble_ll_iso_big_init(void);
 void ble_ll_iso_big_reset(void);
 

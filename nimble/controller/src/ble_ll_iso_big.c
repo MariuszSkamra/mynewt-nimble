@@ -112,6 +112,34 @@ big_sched_set(struct ble_ll_iso_big *big)
     big->sch.start_time -= g_ble_ll_sched_offset_ticks;
 }
 
+/* Ticks from the BIG event to the periodic advertising event placed relative
+ * to it: after the BIG event, its control subevent included, or before it.
+ */
+static int32_t
+big_padv_offset_ticks(struct ble_ll_iso_big *big)
+{
+    if (big->padv_offset < 0) {
+        return -(int32_t)ble_ll_tmr_u2t_up(-big->padv_offset);
+    }
+
+    /* BIG item has to end before periodic advertising item starts */
+    return ble_ll_tmr_u2t_up(big->sync_delay + big->control_us) +
+           MAX(ble_ll_tmr_u2t_up(big->padv_offset), g_ble_ll_sched_offset_ticks + 1);
+}
+
+uint32_t
+ble_ll_iso_big_padv_event_start_get(struct ble_ll_iso_big *big)
+{
+    uint32_t event_start;
+    os_sr_t sr;
+
+    OS_ENTER_CRITICAL(sr);
+    event_start = big->event_start;
+    OS_EXIT_CRITICAL(sr);
+
+    return event_start + big_padv_offset_ticks(big);
+}
+
 static void
 ble_ll_iso_big_biginfo_chanmap_update(struct ble_ll_iso_big *big)
 {
@@ -791,8 +819,6 @@ ble_ll_iso_big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bis,
     struct ble_ll_iso_big *big = NULL;
     struct ble_ll_iso_bis *bis;
     struct ble_ll_adv_sm *advsm;
-    uint32_t padv_offset_ticks;
-    int32_t padv_offset;
     uint32_t seed_aa;
     uint16_t conn_handle;
     uint8_t gc;
@@ -925,6 +951,7 @@ ble_ll_iso_big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bis,
     /* Core 7.0, Vol 6, Part B, 4.4.6.7: the control subevent starts T_MSS
      * after the last BIS PDU. BIG_CHANNEL_MAP_IND is the longest Control PDU.
      */
+    big->padv_offset = big_padv_offset;
     big->control_us = BLE_LL_MSS +
                       ble_ll_pdu_us(BIG_CONTROL_PDU_MAX_LEN +
                                         (big->encrypted ? BLE_LL_DATA_MIC_LEN : 0),
@@ -1012,19 +1039,7 @@ ble_ll_iso_big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bis,
         /* Place 1st BIG event relative to periodic advertising event as set by
          * big_padv_offset. Make sure it's in the future.
          */
-        padv_offset = big_padv_offset;
-        if (padv_offset < 0) {
-            big_start_time = padv_start_time + ble_ll_tmr_u2t_up(-padv_offset);
-        } else {
-            /* BIG item has to end before periodic advertising item starts,
-             * also with the control subevent.
-             */
-            padv_offset_ticks = MAX(ble_ll_tmr_u2t_up(padv_offset),
-                                    g_ble_ll_sched_offset_ticks + 1);
-            big_start_time = padv_start_time -
-                             ble_ll_tmr_u2t_up(big->sync_delay + big->control_us) -
-                             padv_offset_ticks;
-        }
+        big_start_time = padv_start_time - big_padv_offset_ticks(big);
         big_event_fixed = 1;
     }
 

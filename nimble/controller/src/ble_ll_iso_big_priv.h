@@ -109,6 +109,10 @@ struct ble_ll_iso_big {
     uint32_t sync_delay;
     /* The longest control subevent, from the end of the last BIS PDU */
     uint32_t control_us;
+    /* Offset between the BIG event and its periodic advertising event, see
+     * BLE_LL_ISO_BIG_PADV_OFFSET
+     */
+    int32_t padv_offset;
     uint32_t transport_latency_us;
     uint32_t event_start;
     uint8_t event_start_us;
