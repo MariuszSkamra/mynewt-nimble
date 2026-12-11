@@ -107,6 +107,8 @@ struct ble_ll_iso_big {
     uint64_t bis_counter;
 
     uint32_t sync_delay;
+    /* The longest control subevent, from the end of the last BIS PDU */
+    uint32_t control_us;
     uint32_t transport_latency_us;
     uint32_t event_start;
     uint8_t event_start_us;

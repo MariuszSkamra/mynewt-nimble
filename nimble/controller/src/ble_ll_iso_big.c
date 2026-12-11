@@ -50,6 +50,9 @@
 #define BIG_CONTROL_ACTIVE_CHAN_MAP     1
 #define BIG_CONTROL_ACTIVE_TERM         2
 
+/* BIG_CHANNEL_MAP_IND: opcode, ChM and Instant */
+#define BIG_CONTROL_PDU_MAX_LEN         8
+
 struct big_params {
     uint8_t nse; /* 1-31 */
     uint8_t bn; /* 1-7, mandatory 1 */
@@ -919,6 +922,15 @@ ble_ll_iso_big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bis,
     big->sync_delay = (big->num_bis - 1) * big->bis_spacing +
                       (big->nse - 1) * big->sub_interval + big->mpt;
 
+    /* Core 7.0, Vol 6, Part B, 4.4.6.7: the control subevent starts T_MSS
+     * after the last BIS PDU. BIG_CHANNEL_MAP_IND is the longest Control PDU.
+     */
+    big->control_us = BLE_LL_MSS +
+                      ble_ll_pdu_us(BIG_CONTROL_PDU_MAX_LEN +
+                                        (big->encrypted ? BLE_LL_DATA_MIC_LEN : 0),
+                                    ble_ll_phy_to_phy_mode(big->phy,
+                                                           BLE_HCI_LE_PHY_CODED_S8_PREF));
+
     /* Reset PTO if pre-transmissions won't be used */
     big->gc = gc;
     if (big->irc == gc) {
@@ -988,7 +1000,6 @@ ble_ll_iso_big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bis,
      */
 
     uint32_t padv_start_time, big_start_time;
-    uint32_t sync_delay_ticks = ble_ll_tmr_u2t_up(big->sync_delay);
     int big_event_fixed;
 
     rc = ble_ll_adv_padv_event_start_get(big->advsm, &padv_start_time, NULL);
@@ -1005,10 +1016,13 @@ ble_ll_iso_big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bis,
         if (padv_offset < 0) {
             big_start_time = padv_start_time + ble_ll_tmr_u2t_up(-padv_offset);
         } else {
-            /* BIG item has to end before periodic advertising item starts */
+            /* BIG item has to end before periodic advertising item starts,
+             * also with the control subevent.
+             */
             padv_offset_ticks = MAX(ble_ll_tmr_u2t_up(padv_offset),
                                     g_ble_ll_sched_offset_ticks + 1);
-            big_start_time = padv_start_time - sync_delay_ticks -
+            big_start_time = padv_start_time -
+                             ble_ll_tmr_u2t_up(big->sync_delay + big->control_us) -
                              padv_offset_ticks;
         }
         big_event_fixed = 1;
