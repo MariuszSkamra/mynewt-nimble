@@ -2520,8 +2520,12 @@ ble_ll_adv_periodic_schedule_first(struct ble_ll_adv_sm *advsm,
 
     if (first_pdu) {
         /* Need to update anchor on 1st PDU since it's start time can be changed
-         * while scheduling */
+         * while scheduling. This event is the new anchor, so the next event is
+         * one interval after it.
+         */
         advsm->padv_anchor = sync->start_time;
+        advsm->padv_anchor_rem_us = advsm->padv_event_start_rem_us;
+        advsm->padv_anchor_offset = 0;
         advsm->padv_event_start = sync->start_time;
     }
 }
