@@ -331,7 +331,7 @@ ble_ll_isoal_mux_framed_event_done(struct ble_ll_isoal_mux *mux)
             os_mbuf_adj(om, frag_len);
 
             /* If the SDU fragment does not fit in the PDU, set the SC flag. */
-            if (OS_MBUF_PKTLEN(om) > frag_len) {
+            if (OS_MBUF_PKTLEN(om) > 0) {
                 mux->sc = 1;
             } else {
                 mux->sc = 0;
