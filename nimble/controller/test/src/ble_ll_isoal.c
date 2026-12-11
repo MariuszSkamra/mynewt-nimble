@@ -657,6 +657,64 @@ TEST_CASE_SELF(test_ble_ll_isoal_mux_framed_sdu_time_stamp_range)
     test_ll_isoal_teardown(&fixture);
 }
 
+TEST_CASE_SELF(test_ble_ll_isoal_mux_framed_sdu_continued)
+{
+    struct test_ll_isoal_fixture fixture;
+    struct ble_ll_isoal_mux *mux;
+    const uint32_t iso_interval_us = 10000;
+    const uint32_t sdu_interval_us = 10000;
+    const uint32_t sdu_ts = 10000;
+    const uint32_t event_ts = sdu_ts + 1000;
+    const uint8_t max_pdu = 40;
+    /* The SDU part left for the next event is shorter than the one sent */
+    const uint8_t sdu_len = 50;
+    uint8_t pdu[40];
+    int num_completed_pkt;
+    uint16_t seg_hdr;
+    int num_pkt;
+    int pdu_len;
+    uint8_t llid = 0xff;
+
+    test_ll_isoal_setup(&fixture, sdu_len, max_pdu, iso_interval_us, sdu_interval_us, 1, true);
+
+    mux = &fixture.mux;
+
+    num_pkt = test_sdu_enqueue(mux, sdu_len, 0, sdu_ts);
+
+    ble_ll_isoal_mux_event_start(mux, event_ts);
+
+    pdu_len = ble_ll_isoal_mux_pdu_get(mux, 0, &llid, pdu);
+    TEST_ASSERT(pdu_len == max_pdu, "PDU length is incorrect %d", pdu_len);
+
+    seg_hdr = get_le16(pdu);
+    TEST_ASSERT(BLE_LL_ISOAL_SEGHDR_SC(seg_hdr) == 0, "SC is incorrect %d",
+                BLE_LL_ISOAL_SEGHDR_SC(seg_hdr));
+    TEST_ASSERT(BLE_LL_ISOAL_SEGHDR_CMPLT(seg_hdr) == 0,
+                "CMPLT is incorrect %d", BLE_LL_ISOAL_SEGHDR_CMPLT(seg_hdr));
+
+    num_completed_pkt = ble_ll_isoal_mux_event_done(mux);
+    TEST_ASSERT(num_completed_pkt == 0, "num_completed_pkt is incorrect %d", num_completed_pkt);
+
+    ble_ll_isoal_mux_event_start(mux, event_ts + iso_interval_us);
+
+    /* Continuation segment: Segmentation Header only, without Time Offset */
+    pdu_len = ble_ll_isoal_mux_pdu_get(mux, 0, &llid, pdu);
+    TEST_ASSERT(pdu_len == 2 + sdu_len - (max_pdu - 5),
+                "PDU length is incorrect %d", pdu_len);
+
+    seg_hdr = get_le16(pdu);
+    TEST_ASSERT(BLE_LL_ISOAL_SEGHDR_SC(seg_hdr) == 1, "SC is incorrect %d",
+                BLE_LL_ISOAL_SEGHDR_SC(seg_hdr));
+    TEST_ASSERT(BLE_LL_ISOAL_SEGHDR_CMPLT(seg_hdr) == 1,
+                "CMPLT is incorrect %d", BLE_LL_ISOAL_SEGHDR_CMPLT(seg_hdr));
+
+    num_completed_pkt = ble_ll_isoal_mux_event_done(mux);
+    TEST_ASSERT(num_completed_pkt == num_pkt,
+                "num_completed_pkt is incorrect %d", num_completed_pkt);
+
+    test_ll_isoal_teardown(&fixture);
+}
+
 TEST_CASE_SELF(test_ial_bis_unf_brd_bv_01_c)
 {
     const struct test_ial_broadcast_single_sdu_bis_cfg cfg = {
@@ -3351,6 +3409,7 @@ TEST_SUITE(ble_ll_isoal_test_suite)
     test_ble_ll_isoal_mux_framed_sdu_not_sent_early();
     test_ble_ll_isoal_mux_framed_sdu_time_stamp();
     test_ble_ll_isoal_mux_framed_sdu_time_stamp_range();
+    test_ble_ll_isoal_mux_framed_sdu_continued();
 
     /* Broadcast Single SDU, BIS */
     test_ial_bis_unf_brd_bv_01_c();
