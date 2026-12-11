@@ -1285,6 +1285,12 @@ ble_ll_sched_init(void)
      */
     g_ble_ll_sched_offset_ticks = ble_ll_tmr_u2t_up(XCVR_TX_SCHED_DELAY_USECS);
 
+    /* On HCI Reset, the timer may have been started again after
+     * ble_ll_sched_stop(), e.g. by an item removed meanwhile. It must not be
+     * initialized while queued.
+     */
+    ble_ll_tmr_stop(&g_ble_ll_sched_timer);
+
     /* Initialize cputimer for the scheduler */
     ble_ll_tmr_init(&g_ble_ll_sched_timer, ble_ll_sched_run, NULL);
 
