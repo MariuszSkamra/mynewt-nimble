@@ -928,15 +928,31 @@ preempt_any_except_starving_conn(struct ble_ll_sched_item *sch,
     return 1;
 }
 
+static int
+preempt_any_except_starving_conn_or_sync(struct ble_ll_sched_item *sch,
+                                         struct ble_ll_sched_item *item)
+{
+    if (item->sched_type == BLE_LL_SCHED_TYPE_SYNC) {
+        return 0;
+    }
+
+    return preempt_any_except_starving_conn(sch, item);
+}
+
 int
-ble_ll_sched_iso_big_sync(struct ble_ll_sched_item *sch)
+ble_ll_sched_iso_big_sync(struct ble_ll_sched_item *sch, int preempt_sync)
 {
     os_sr_t sr;
     int rc;
 
     OS_ENTER_CRITICAL(sr);
 
-    rc = ble_ll_sched_insert(sch, 0, preempt_any_except_starving_conn);
+    if (preempt_sync) {
+        rc = ble_ll_sched_insert(sch, 0, preempt_any_except_starving_conn);
+    } else {
+        rc = ble_ll_sched_insert(sch, 0,
+                                 preempt_any_except_starving_conn_or_sync);
+    }
 
     OS_EXIT_CRITICAL(sr);
 

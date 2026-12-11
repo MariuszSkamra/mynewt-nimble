@@ -124,6 +124,10 @@ struct ble_ll_iso_big {
     uint8_t event_anchor_rem_us;
 
     uint16_t subevents_rem;
+    /* The last data subevents not received in this event, given up to fit
+     * other scheduled items (e.g. a periodic sync), and its control subevent
+     */
+    uint16_t subevents_skip;
     struct ble_ll_iso_bis *bis;
     struct ble_ll_iso_bis *rx_bis;
     uint8_t rx_pdu_idx;

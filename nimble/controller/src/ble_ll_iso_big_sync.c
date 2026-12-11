@@ -357,6 +357,36 @@ ctrl_subevent_offset_us(const struct ble_ll_iso_big *big)
     return offset_us;
 }
 
+/* The offset of the data subevent `idx` of the synced BISes, in time order */
+static uint32_t
+data_subevent_offset_us(const struct ble_ll_iso_big *big, uint16_t idx)
+{
+    const struct ble_ll_iso_bis *bis;
+    uint16_t i = 0;
+    uint8_t n;
+
+    if (big->interleaved) {
+        for (n = 0; n < big->nse; n++) {
+            STAILQ_FOREACH(bis, &big->bis_q, bis_q_next) {
+                if (i++ == idx) {
+                    return subevent_offset_us(big, bis, n);
+                }
+            }
+        }
+    } else {
+        STAILQ_FOREACH(bis, &big->bis_q, bis_q_next) {
+            for (n = 0; n < big->nse; n++) {
+                if (i++ == idx) {
+                    return subevent_offset_us(big, bis, n);
+                }
+            }
+        }
+    }
+
+    BLE_LL_ASSERT(0);
+    return 0;
+}
+
 /* The longest PHY transition between the subevents of the synced BISes */
 static uint32_t
 max_transition_us(const struct ble_ll_iso_big *big)
@@ -391,7 +421,8 @@ max_transition_us(const struct ble_ll_iso_big *big)
 }
 
 static int
-big_sync_sched_set(struct ble_ll_iso_big *big, uint32_t offset_us)
+big_sync_sched_set(struct ble_ll_iso_big *big, uint32_t offset_us,
+                   uint16_t skip)
 {
     uint32_t max_ww_us;
     uint32_t ww_us;
@@ -436,7 +467,14 @@ big_sync_sched_set(struct ble_ll_iso_big *big, uint32_t offset_us)
     }
 
     end_us = big->sync_delay;
-    if (ctrl_pdu_expected(big)) {
+    if (skip > 0) {
+        /* Up to the end of the last data subevent received */
+        phy_mode = ble_ll_phy_to_phy_mode(big->phy, BLE_HCI_LE_PHY_CODED_S8_PREF);
+        end_us = data_subevent_offset_us(big, big->num_bis * big->nse - 1 - skip) +
+                 ble_ll_pdu_us(big->max_pdu +
+                               (big->encrypted ? BLE_LL_DATA_MIC_LEN : 0),
+                               phy_mode);
+    } else if (ctrl_pdu_expected(big)) {
         /* Repeated by the broadcaster until the instant */
         ctrl_len = BIG_CTRL_PDU_MAX_LEN;
         if (big->encrypted) {
@@ -456,8 +494,44 @@ big_sync_sched_set(struct ble_ll_iso_big *big, uint32_t offset_us)
     big->sch.end_time += ble_ll_tmr_u2t_up(ww_us);
 
     big->wfr_us = big->tx_win_us + 2 * ww_us;
+    big->subevents_skip = skip;
 
     return 0;
+}
+
+/* Schedules the BIG event at offset_us from the anchor base: it gives up its
+ * last data subevents, and its control subevent, rather than preempt a
+ * periodic sync (e.g. the BIG's own train, its AUX_SYNC_IND right after the
+ * BIG event), and preempts it only if even its first subevent doesn't fit.
+ * -> 0, -1 if not scheduled, or -2 if the window widening is too large.
+ */
+static int
+big_sync_sched(struct ble_ll_iso_big *big, uint32_t offset_us)
+{
+    uint16_t skip;
+    int rc;
+
+    for (skip = 0; skip < big->num_bis * big->nse; skip++) {
+        rc = big_sync_sched_set(big, offset_us, skip);
+        if (rc != 0) {
+            return rc < 0 ? -2 : -1;
+        }
+
+        if (LL_TMR_LEQ(big->sch.start_time, ble_ll_tmr_get())) {
+            return -1;
+        }
+
+        if (ble_ll_sched_iso_big_sync(&big->sch, 0) == 0) {
+            return 0;
+        }
+    }
+
+    rc = big_sync_sched_set(big, offset_us, 0);
+    if (rc != 0) {
+        return rc < 0 ? -2 : -1;
+    }
+
+    return ble_ll_sched_iso_big_sync(&big->sch, 1) == 0 ? 0 : -1;
 }
 
 static uint16_t
@@ -687,18 +761,13 @@ biginfo_func(struct ble_ll_sync_sm *syncsm, uint8_t sca, uint32_t sync_ticks,
     while (true) {
         offset_us = big->anchor_offset * big->iso_interval * 1250;
 
-        rc = big_sync_sched_set(big, big->anchor_base_offset_us + offset_us);
-        if (rc < 0) {
+        rc = big_sync_sched(big, big->anchor_base_offset_us + offset_us);
+        if (rc < -1) {
             status = BLE_ERR_UNSPECIFIED;
             goto fail;
         }
 
-        if (rc > 0 || LL_TMR_LEQ(big->sch.start_time, ble_ll_tmr_get())) {
-            rc = -1;
-        } else {
-            rc = ble_ll_sched_iso_big_sync(&big->sch);
-        }
-        if (rc >= 0) {
+        if (rc == 0) {
             break;
         }
 
@@ -789,23 +858,18 @@ ble_ll_iso_big_sync_event_done(struct ble_ll_iso_big *big)
         offset_us = big->anchor_base_offset_us +
                     big->anchor_offset * big->iso_interval * 1250;
 
-        rc = big_sync_sched_set(big, offset_us);
-        if (rc < 0) {
+        /* Skips the events already started, e.g. if the LL task was
+         * delayed. Starting one late would receive at the wrong time on the
+         * channel of this event, and a PDU of another event received there
+         * would set the anchor with a wrong event counter.
+         */
+        rc = big_sync_sched(big, offset_us);
+        if (rc < -1) {
             big->term_reason = BLE_ERR_CONN_SPVN_TMO;
             goto term;
         }
 
-        /* Skip the events already started, e.g. if the LL task was delayed.
-         * Starting one late would receive at the wrong time on the channel
-         * of this event, and a PDU of another event received there would
-         * set the anchor with a wrong event counter.
-         */
-        if (rc > 0 || LL_TMR_LEQ(big->sch.start_time, ble_ll_tmr_get())) {
-            rc = -1;
-        } else {
-            rc = ble_ll_sched_iso_big_sync(&big->sch);
-        }
-        if (rc >= 0) {
+        if (rc == 0) {
             break;
         }
 
@@ -915,7 +979,7 @@ next_subevent_offset_us(const struct ble_ll_iso_big *big, uint32_t *offset_us)
         return true;
     }
 
-    if (big->subevents_rem == 1) {
+    if (big->subevents_rem == 1 && !big->subevents_skip) {
         *offset_us = ctrl_subevent_offset_us(big);
         return true;
     }
@@ -1098,7 +1162,7 @@ ble_ll_iso_big_sync_event_sched_cb(struct ble_ll_sched_item *sch)
     timestamp = sdu_sync_ref_get(big);
 
     /* XXX calculate this in advance at the end of a previous event? */
-    big->subevents_rem = big->num_bis * big->nse;
+    big->subevents_rem = big->num_bis * big->nse - big->subevents_skip;
     STAILQ_FOREACH(bis, &big->bis_q, bis_q_next) {
         ble_ll_iso_rx_event_start(&bis->rx, timestamp);
 
@@ -1252,7 +1316,7 @@ ble_ll_iso_big_sync_subevent_done(struct ble_ll_iso_big *big)
             return ble_ll_iso_big_sync_bis_subevent_rx(big);
         }
 
-        if (big->cstf) {
+        if (big->cstf && !big->subevents_skip) {
             return ble_ll_iso_big_sync_ctrl_subevent_rx(big);
         }
     } else if (big->cstf) {
