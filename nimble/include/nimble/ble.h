@@ -131,6 +131,8 @@ struct ble_mbuf_hdr_txinfo
 
 struct ble_mbuf_hdr_txiso {
     uint16_t packet_seq_num;
+    /* Number of SDU slots sent empty before this SDU */
+    uint16_t empty_before;
     uint32_t sdu_timestamp;
 };
 

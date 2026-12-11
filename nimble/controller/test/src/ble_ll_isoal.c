@@ -1423,6 +1423,64 @@ TEST_CASE_SELF(test_ial_bis_unf_brd_bv_29_c)
     test_ial_unframed_empty_pdus_with_llid_0b01(&cfg);
 }
 
+TEST_CASE_SELF(test_ial_bis_unf_pretransmission_gap)
+{
+    struct ble_ll_isoal_config config = {
+        .iso_interval_us = 10000,
+        .sdu_interval_us = 10000,
+        .max_sdu = 32,
+        .max_pdu = 32,
+        .bn = 1,
+        .pte = 1,
+        .framed = false,
+    };
+    struct ble_ll_isoal_mux mux;
+    int num_completed_pkt;
+    int pdu_len;
+    uint8_t pdu[32];
+    uint8_t llid = 0xff;
+
+    ble_ll_isoal_mux_init(&mux, &config);
+    STAILQ_INIT(&sdu_q);
+
+    /* No SDU: the payloads of this event and of the next one are sent empty */
+    ble_ll_isoal_mux_event_start(&mux, 0);
+    pdu_len = ble_ll_isoal_mux_pdu_get(&mux, 0, &llid, pdu);
+    TEST_ASSERT(pdu_len == 0, "PDU length is incorrect %d", pdu_len);
+    pdu_len = ble_ll_isoal_mux_pdu_get(&mux, 1, &llid, pdu);
+    TEST_ASSERT(pdu_len == 0, "PDU length is incorrect %d", pdu_len);
+    num_completed_pkt = ble_ll_isoal_mux_event_done(&mux);
+    TEST_ASSERT(num_completed_pkt == 0, "num_completed_pkt is incorrect %d",
+                num_completed_pkt);
+
+    test_sdu_enqueue(&mux, 20, 0, 5000);
+
+    /* The payload of this event was sent empty: the SDU goes in the next */
+    ble_ll_isoal_mux_event_start(&mux, 10000);
+    pdu_len = ble_ll_isoal_mux_pdu_get(&mux, 0, &llid, pdu);
+    TEST_ASSERT(llid == 0b00, "LLID is incorrect %d", llid);
+    TEST_ASSERT(pdu_len == 0, "PDU length is incorrect %d", pdu_len);
+    pdu_len = ble_ll_isoal_mux_pdu_get(&mux, 1, &llid, pdu);
+    TEST_ASSERT(llid == 0b00, "LLID is incorrect %d", llid);
+    TEST_ASSERT(pdu_len == 20, "PDU length is incorrect %d", pdu_len);
+    test_data_verify(pdu, pdu_len, 0);
+    num_completed_pkt = ble_ll_isoal_mux_event_done(&mux);
+    TEST_ASSERT(num_completed_pkt == 0, "num_completed_pkt is incorrect %d",
+                num_completed_pkt);
+
+    /* The same payload in its own event */
+    ble_ll_isoal_mux_event_start(&mux, 20000);
+    pdu_len = ble_ll_isoal_mux_pdu_get(&mux, 0, &llid, pdu);
+    TEST_ASSERT(llid == 0b00, "LLID is incorrect %d", llid);
+    TEST_ASSERT(pdu_len == 20, "PDU length is incorrect %d", pdu_len);
+    test_data_verify(pdu, pdu_len, 0);
+    num_completed_pkt = ble_ll_isoal_mux_event_done(&mux);
+    TEST_ASSERT(num_completed_pkt == 1, "num_completed_pkt is incorrect %d",
+                num_completed_pkt);
+
+    ble_ll_isoal_mux_free(&mux);
+}
+
 TEST_CASE_SELF(test_ial_bis_unf_early_sdus)
 {
     struct test_ll_isoal_fixture fixture;
@@ -3445,6 +3503,7 @@ TEST_SUITE(ble_ll_isoal_test_suite)
     test_ial_bis_unf_brd_bv_29_c();
 
     test_ial_bis_unf_early_sdus();
+    test_ial_bis_unf_pretransmission_gap();
     test_ial_bis_fra_early_sdus();
 
     /* Receive a Single SDU, BIS */

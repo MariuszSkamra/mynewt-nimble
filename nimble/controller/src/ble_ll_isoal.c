@@ -68,18 +68,24 @@ ble_ll_isoal_mux_free(struct ble_ll_isoal_mux *mux)
 
     STAILQ_INIT(&mux->sdu_q);
     mux->sdu_q_len = 0;
+    mux->empty_tail = 0;
 }
 
 void
 ble_ll_isoal_mux_sdu_put(struct ble_ll_isoal_mux *mux, struct os_mbuf *om)
 {
     struct os_mbuf_pkthdr *pkthdr;
+    struct ble_mbuf_hdr *blehdr;
     os_sr_t sr;
 
     BLE_LL_ASSERT(mux);
 
     OS_ENTER_CRITICAL(sr);
     pkthdr = OS_MBUF_PKTHDR(om);
+    /* The SDU goes after the slots already sent empty */
+    blehdr = BLE_MBUF_HDR_PTR(om);
+    blehdr->txiso.empty_before = mux->empty_tail;
+    mux->empty_tail = 0;
     STAILQ_INSERT_TAIL(&mux->sdu_q, pkthdr, omp_next);
     mux->sdu_q_len++;
 #if MYNEWT_VAL(BLE_LL_ISOAL_MUX_PREFILL)
@@ -158,9 +164,29 @@ ble_ll_isoal_mux_framed_num_sdu_ready(struct ble_ll_isoal_mux *mux, uint32_t tim
     return num_sdu;
 }
 
+/* Number of SDU slots queued, the ones sent empty included */
+static uint16_t
+ble_ll_isoal_mux_unframed_slots(struct ble_ll_isoal_mux *mux)
+{
+    struct os_mbuf_pkthdr *pkthdr;
+    struct ble_mbuf_hdr *blehdr;
+    uint16_t slots;
+
+    slots = mux->empty_tail;
+    STAILQ_FOREACH(pkthdr, &mux->sdu_q, omp_next) {
+        blehdr = BLE_MBUF_HDR_PTR(OS_MBUF_PKTHDR_TO_MBUF(pkthdr));
+        slots += blehdr->txiso.empty_before + 1;
+    }
+
+    return slots;
+}
+
 int
 ble_ll_isoal_mux_event_start(struct ble_ll_isoal_mux *mux, uint32_t timestamp)
 {
+    uint16_t slots;
+    os_sr_t sr;
+
 #if MYNEWT_VAL(BLE_LL_ISOAL_MUX_DROP_LATE)
     ble_ll_isoal_mux_drop_late(mux);
 #endif
@@ -183,7 +209,18 @@ ble_ll_isoal_mux_event_start(struct ble_ll_isoal_mux *mux, uint32_t timestamp)
     if (mux->config.framed) {
         mux->sdu_in_event = ble_ll_isoal_mux_framed_num_sdu_ready(mux, timestamp);
     } else {
-        mux->sdu_in_event = min(mux->sdu_q_len, mux->sdu_per_event);
+        /* The slots of this event with no SDU are sent empty, the ones of
+         * future events too (pre-transmission). A payload is the same in each
+         * of its transmissions (Core 6.0, Vol 6, Part B, 4.4.6.6), so an SDU
+         * queued later goes after them.
+         */
+        OS_ENTER_CRITICAL(sr);
+        slots = ble_ll_isoal_mux_unframed_slots(mux);
+        if (slots < mux->sdu_per_event) {
+            mux->empty_tail += mux->sdu_per_event - slots;
+        }
+        OS_EXIT_CRITICAL(sr);
+        mux->sdu_in_event = mux->sdu_per_event;
     }
 #endif
     mux->event_tx_timestamp = timestamp;
@@ -195,6 +232,7 @@ static int
 ble_ll_isoal_mux_unframed_event_done(struct ble_ll_isoal_mux *mux)
 {
     struct os_mbuf_pkthdr *pkthdr;
+    struct ble_mbuf_hdr *blehdr;
     struct os_mbuf *om;
     struct os_mbuf *om_next;
     uint8_t num_sdu;
@@ -217,9 +255,23 @@ ble_ll_isoal_mux_unframed_event_done(struct ble_ll_isoal_mux *mux)
     }
 #endif
 
-    pkthdr = STAILQ_FIRST(&mux->sdu_q);
-    while (pkthdr && num_sdu--) {
+    while (num_sdu--) {
         OS_ENTER_CRITICAL(sr);
+        pkthdr = STAILQ_FIRST(&mux->sdu_q);
+        if (!pkthdr) {
+            if (mux->empty_tail) {
+                mux->empty_tail--;
+            }
+            OS_EXIT_CRITICAL(sr);
+            continue;
+        }
+        blehdr = BLE_MBUF_HDR_PTR(OS_MBUF_PKTHDR_TO_MBUF(pkthdr));
+        if (blehdr->txiso.empty_before) {
+            /* A slot sent empty */
+            blehdr->txiso.empty_before--;
+            OS_EXIT_CRITICAL(sr);
+            continue;
+        }
         STAILQ_REMOVE_HEAD(&mux->sdu_q, omp_next);
         BLE_LL_ASSERT(mux->sdu_q_len > 0);
         mux->sdu_q_len--;
@@ -232,8 +284,6 @@ ble_ll_isoal_mux_unframed_event_done(struct ble_ll_isoal_mux *mux)
             pkt_freed++;
             om = om_next;
         }
-
-        pkthdr = STAILQ_FIRST(&mux->sdu_q);
     }
 
     mux->sdu_in_event = 0;
@@ -375,8 +425,10 @@ ble_ll_isoal_mux_event_done(struct ble_ll_isoal_mux *mux)
     if (pkthdr) {
         om = OS_MBUF_PKTHDR_TO_MBUF(pkthdr);
         blehdr = BLE_MBUF_HDR_PTR(om);
-        mux->last_tx_timestamp = mux->event_tx_timestamp;
-        mux->last_tx_packet_seq_num = blehdr->txiso.packet_seq_num;
+        if (mux->config.framed || !blehdr->txiso.empty_before) {
+            mux->last_tx_timestamp = mux->event_tx_timestamp;
+            mux->last_tx_packet_seq_num = blehdr->txiso.packet_seq_num;
+        }
     }
 
     if (mux->config.framed) {
@@ -398,9 +450,11 @@ ble_ll_isoal_mux_unframed_get(struct ble_ll_isoal_mux *mux, uint8_t idx,
                               uint8_t *llid, void *dptr)
 {
     struct os_mbuf_pkthdr *pkthdr;
+    struct ble_mbuf_hdr *blehdr;
     struct os_mbuf *om;
     int32_t rem_len;
-    uint8_t sdu_idx;
+    uint16_t empty_before;
+    uint16_t sdu_idx;
     uint8_t pdu_idx;
     uint16_t sdu_offset;
     uint8_t pdu_len;
@@ -413,9 +467,19 @@ ble_ll_isoal_mux_unframed_get(struct ble_ll_isoal_mux *mux, uint8_t idx,
         return 0;
     }
 
-    pkthdr = STAILQ_FIRST(&mux->sdu_q);
-    while (pkthdr && sdu_idx--) {
-        pkthdr = STAILQ_NEXT(pkthdr, omp_next);
+    /* Find the SDU of the slot, skipping the slots sent empty */
+    STAILQ_FOREACH(pkthdr, &mux->sdu_q, omp_next) {
+        blehdr = BLE_MBUF_HDR_PTR(OS_MBUF_PKTHDR_TO_MBUF(pkthdr));
+        empty_before = blehdr->txiso.empty_before;
+        if (sdu_idx < empty_before) {
+            pkthdr = NULL;
+            break;
+        }
+        sdu_idx -= empty_before;
+        if (sdu_idx == 0) {
+            break;
+        }
+        sdu_idx--;
     }
 
     if (!pkthdr) {

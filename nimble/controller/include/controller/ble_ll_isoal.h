@@ -64,6 +64,8 @@ struct ble_ll_isoal_mux {
 
     STAILQ_HEAD(, os_mbuf_pkthdr) sdu_q;
     uint16_t sdu_q_len;
+    /* Number of SDU slots sent empty after the last queued SDU */
+    uint16_t empty_tail;
 
     uint32_t sdu_counter;
 
