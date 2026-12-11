@@ -1202,9 +1202,10 @@ test_ial_broadcast_zero_length_sdu_bis(const struct test_ial_broadcast_zero_leng
         TEST_ASSERT(timeoffset == 400, "Time offset is incorrect %d", timeoffset);
     }
 
+    /* A single PDU with the SDU: unframed, the others are padding (LLID 0b01) */
     for (uint8_t idx = 1; idx < cfg->BN; idx++) {
         pdu_len = ble_ll_isoal_mux_pdu_get(mux, idx, &llid, pdu);
-        TEST_ASSERT(llid == cfg->LLID, "LLID is incorrect %d", llid);
+        TEST_ASSERT(llid == (cfg->Framed ? cfg->LLID : 0b01), "LLID is incorrect %d", llid);
         TEST_ASSERT(pdu_len == 0, "PDU length is incorrect %d", pdu_len);
     }
 
@@ -1458,7 +1459,7 @@ TEST_CASE_SELF(test_ial_bis_unf_pretransmission_gap)
     /* The payload of this event was sent empty: the SDU goes in the next */
     ble_ll_isoal_mux_event_start(&mux, 10000);
     pdu_len = ble_ll_isoal_mux_pdu_get(&mux, 0, &llid, pdu);
-    TEST_ASSERT(llid == 0b00, "LLID is incorrect %d", llid);
+    TEST_ASSERT(llid == 0b01, "LLID is incorrect %d", llid);
     TEST_ASSERT(pdu_len == 0, "PDU length is incorrect %d", pdu_len);
     pdu_len = ble_ll_isoal_mux_pdu_get(&mux, 1, &llid, pdu);
     TEST_ASSERT(llid == 0b00, "LLID is incorrect %d", llid);

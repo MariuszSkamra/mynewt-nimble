@@ -463,7 +463,8 @@ ble_ll_isoal_mux_unframed_get(struct ble_ll_isoal_mux *mux, uint8_t idx,
     pdu_idx = idx - sdu_idx * mux->pdu_per_sdu;
 
     if (sdu_idx >= mux->sdu_in_event) {
-        *llid = 0;
+        /* No SDU: LLID = 0b01, padding only (Core 6.0, Vol 6, Part G, 4: lost data) */
+        *llid = 1;
         return 0;
     }
 
@@ -483,7 +484,8 @@ ble_ll_isoal_mux_unframed_get(struct ble_ll_isoal_mux *mux, uint8_t idx,
     }
 
     if (!pkthdr) {
-        *llid = 0;
+        /* No SDU: LLID = 0b01, padding only (Core 6.0, Vol 6, Part G, 4: lost data) */
+        *llid = 1;
         return 0;
     }
 
@@ -492,8 +494,10 @@ ble_ll_isoal_mux_unframed_get(struct ble_ll_isoal_mux *mux, uint8_t idx,
     rem_len = OS_MBUF_PKTLEN(om) - sdu_offset;
 
     if (OS_MBUF_PKTLEN(om) == 0) {
-        /* LLID = 0b00: Zero-Length SDU (complete SDU) */
-        *llid = 0;
+        /* LLID = 0b00: Zero-Length SDU (complete SDU), then padding: an SDU has
+         * exactly one fragment with LLID = 0b00 (Core 6.0, Vol 6, Part G, 4).
+         */
+        *llid = pdu_idx > 0;
         pdu_len = 0;
     } else if (rem_len <= 0) {
         /* LLID = 0b01: ISO Data PDU used as padding */
