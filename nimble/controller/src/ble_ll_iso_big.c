@@ -321,6 +321,24 @@ ble_ll_iso_big_update_event_start(struct ble_ll_iso_big *big,
     OS_EXIT_CRITICAL(sr);
 }
 
+/* An event not scheduled goes as if it was transmitted, its SDUs too (Core 7.0,
+ * Vol 6, Part B, 4.4.6.6)
+ */
+static void
+ble_ll_iso_big_event_missed(struct ble_ll_iso_big *big)
+{
+    struct ble_ll_iso_bis *bis;
+    uint32_t timestamp;
+
+    timestamp = ble_ll_tmr_t2u(big->sch.start_time + g_ble_ll_sched_offset_ticks) +
+                big->sch.remainder;
+
+    STAILQ_FOREACH(bis, &big->bis_q, bis_q_next) {
+        ble_ll_iso_tx_event_start(&bis->tx, timestamp);
+        ble_ll_iso_tx_event_done(&bis->tx);
+    }
+}
+
 static void
 ble_ll_iso_big_event_done(struct ble_ll_iso_big *big)
 {
@@ -465,9 +483,11 @@ ble_ll_iso_big_event_done(struct ble_ll_iso_big *big)
         big->anchor_offset++;
         big_sched_set(big);
 
-        /* This should always succeed since we preempt anything for now */
+        /* Skip the event if it overlaps another BIG's event */
         rc = ble_ll_sched_iso_big(&big->sch, 0, 1);
-        BLE_LL_ASSERT(rc == 0);
+        if (rc < 0) {
+            ble_ll_iso_big_event_missed(big);
+        }
     } while (rc < 0);
 
     ble_ll_iso_big_update_event_start(big, big_counter);

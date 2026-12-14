@@ -896,8 +896,8 @@ ble_ll_sched_iso_big(struct ble_ll_sched_item *sch, int first, int fixed)
     if (first && !fixed) {
         rc = ble_ll_sched_insert(sch, BLE_LL_SCHED_MAX_DELAY_ANY, preempt_none);
     } else {
-        /* XXX provide better strategy for preemption */
-        rc = ble_ll_sched_insert(sch, 0, preempt_any);
+        /* Another BIG's event can't be preempted: this one is skipped */
+        rc = ble_ll_sched_insert(sch, 0, preempt_any_except_big);
     }
 
     OS_EXIT_CRITICAL(sr);
