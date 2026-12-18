@@ -1721,6 +1721,17 @@ ble_ll_reset(void)
     ble_ll_conn_module_reset();
 #endif
 
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+    ble_ll_iso_big_reset();
+#endif
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCAST_SYNC)
+    ble_ll_iso_big_sync_reset();
+#endif
+
+#if MYNEWT_VAL(BLE_LL_ISO)
+    ble_ll_iso_reset();
+#endif
+
     /* All this does is re-initialize the event masks so call the hci init */
     ble_ll_hci_init();
 
@@ -1747,17 +1758,6 @@ ble_ll_reset(void)
 #endif
 #if MYNEWT_VAL(BLE_FEM_LNA)
     ble_fem_lna_init();
-#endif
-
-#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
-    ble_ll_iso_big_reset();
-#endif
-#if MYNEWT_VAL(BLE_LL_ISO_BROADCAST_SYNC)
-    ble_ll_iso_big_sync_reset();
-#endif
-
-#if MYNEWT_VAL(BLE_LL_ISO)
-    ble_ll_iso_reset();
 #endif
 
     /* Re-initialize the PHY */
