@@ -1542,6 +1542,7 @@ ble_ll_sync_info_event(struct ble_ll_scan_addr_data *addrd,
                        const uint8_t *syncinfo)
 {
     struct ble_ll_sync_sm *sm = NULL;
+    struct ble_ll_sync_sm *sm_synced;
     uint16_t max_skip;
     uint32_t offset;
     uint32_t usecs;
@@ -1570,6 +1571,14 @@ ble_ll_sync_info_event(struct ble_ll_scan_addr_data *addrd,
     if (g_ble_ll_sync_create_params.options & BLE_HCI_LE_PERIODIC_ADV_CREATE_SYNC_OPT_FILTER) {
         if (ble_ll_sync_on_list(addrd->adv_addr,
                                 addrd->adv_addr_type, sid) < 0) {
+            return;
+        }
+
+        /* ignore train we are already synchronized to, the reserved SM may
+         * still hold this train from an earlier SyncInfo
+         */
+        sm_synced = ble_ll_sync_find(addrd->adv_addr, addrd->adv_addr_type, sid);
+        if (sm_synced && (sm_synced != sm)) {
             return;
         }
 
