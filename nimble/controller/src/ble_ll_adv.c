@@ -4719,7 +4719,6 @@ ble_ll_adv_conn_req_rxd(uint8_t *rxbuf, struct ble_mbuf_hdr *hdr,
 
             /* Peer address type is an identity address */
             addr_type = g_ble_ll_resolv_list[advsm->adv_rpa_index].rl_addr_type;
-            addr_type += 2;
         }
 #endif
 

@@ -4364,6 +4364,9 @@ ble_ll_conn_periph_start(uint8_t *rxbuf, uint8_t pat, struct ble_mbuf_hdr *rxhdr
     /* Set the address of device that we are connecting with */
     memcpy(&connsm->peer_addr, inita, BLE_DEV_ADDR_LEN);
     connsm->peer_addr_type = pat;
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_PRIVACY)
+    connsm->peer_addr_resolved = BLE_MBUF_HDR_RESOLVED(rxhdr);
+#endif
 
     /* Calculate number of used channels; make sure it meets min requirement */
     connsm->chan_map_used = ble_ll_utils_chan_map_used_get(connsm->chan_map);
