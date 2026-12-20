@@ -1546,8 +1546,13 @@ ble_ll_set_host_feat(const uint8_t *cmdbuf, uint8_t len)
     }
 #endif
 
-    if ((cmd->bit_num > 0x3F) || (cmd->bit_val > 1)) {
+    if (cmd->bit_val > 1) {
         return BLE_ERR_INV_HCI_CMD_PARMS;
+    }
+
+    /* No Host controlled feature above the first 64 bits */
+    if (cmd->bit_num > 0x3F) {
+        return BLE_ERR_UNSUPPORTED;
     }
 
     mask = (uint64_t)1 << (cmd->bit_num);
