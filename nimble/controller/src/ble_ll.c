@@ -95,9 +95,6 @@ static const uint64_t g_ble_ll_host_controlled_features =
 #if MYNEWT_VAL(BLE_LL_ADV_CODING_SELECTION)
     BLE_LL_FEAT_ADV_CODING_SEL_HOST |
 #endif
-#if MYNEWT_VAL(BLE_LL_ISO)
-    BLE_LL_FEAT_CIS_HOST |
-#endif
     0;
 #endif
 
