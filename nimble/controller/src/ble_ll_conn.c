@@ -3671,6 +3671,8 @@ ble_ll_conn_rx_data_pdu(struct os_mbuf *rxpdu, struct ble_mbuf_hdr *hdr)
      *  */
     if ((llid == 0) || ((acl_len == 0) && (llid != BLE_LL_LLID_DATA_FRAG))) {
         STATS_INC(ble_ll_conn_stats, rx_bad_llid);
+        /* The PDU was acked, the next one is a new PDU */
+        connsm->last_rxd_sn = rxd_sn;
         goto conn_rx_data_pdu_end;
     }
 
