@@ -30,6 +30,13 @@
 int
 main(int argc, char **argv)
 {
+#if MYNEWT_VAL(BLE_EATT_CHAN_NUM) > 1
+    /* The EATT build (test/eatt): the other suites expect no EATT */
+    ble_eatt_test_suite();
+
+    return tu_any_failed;
+#endif
+
     /* XXX: This test must come before the others; it causes privacy to be
      * enabled.  Subsequent tests depend on this.  This is wrong - each test
      * should enable privacy as needed, but the test util functions are so low

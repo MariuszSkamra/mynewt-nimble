@@ -42,6 +42,7 @@ TEST_SUITE_DECL(ble_gatt_disc_d_test_suite);
 TEST_SUITE_DECL(ble_gatt_disc_s_test_suite);
 TEST_SUITE_DECL(ble_gatt_find_s_test_suite);
 TEST_SUITE_DECL(ble_gatt_read_test_suite);
+TEST_SUITE_DECL(ble_eatt_test_suite);
 TEST_SUITE_DECL(ble_gatt_write_test_suite);
 TEST_SUITE_DECL(ble_gatts_notify_suite);
 TEST_SUITE_DECL(ble_gatts_read_test_suite);

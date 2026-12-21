@@ -107,20 +107,6 @@ ble_eatt_find_by_conn_handle(uint16_t conn_handle)
 }
 
 static struct ble_eatt *
-ble_eatt_find_by_conn_handle_and_busy_op(uint16_t conn_handle, uint8_t op)
-{
-    struct ble_eatt *eatt;
-
-    SLIST_FOREACH(eatt, &g_ble_eatt_list, next) {
-        if (eatt->conn_handle == conn_handle && eatt->client_op == op) {
-            return eatt;
-        }
-    }
-
-    return NULL;
-}
-
-static struct ble_eatt *
 ble_eatt_find(uint16_t conn_handle, uint16_t cid)
 {
     struct ble_eatt *eatt;
@@ -472,15 +458,19 @@ ble_eatt_get_available_chan_cid(uint16_t conn_handle, uint8_t op)
 }
 
 void
-ble_eatt_release_chan(uint16_t conn_handle, uint8_t op)
+ble_eatt_release_chan(uint16_t conn_handle, uint16_t cid)
 {
     struct ble_eatt * eatt;
 
-    eatt = ble_eatt_find_by_conn_handle_and_busy_op(conn_handle, op);
+    if (cid == BLE_L2CAP_CID_ATT) {
+        return;
+    }
+
+    eatt = ble_eatt_find(conn_handle, cid);
     if (!eatt) {
         BLE_EATT_LOG_WARN("%s: EATT not found for conn_handle 0x%04x, "
-                          "operation 0x%02x\n",
-                          __func__, conn_handle, op);
+                          "cid 0x%04x\n",
+                          __func__, conn_handle, cid);
         return;
     }
 
