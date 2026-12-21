@@ -452,6 +452,12 @@ ble_ll_conn_rem_feature_add(struct ble_ll_conn_sm *connsm, uint64_t feature)
 struct ble_ll_conn_sm *ble_ll_conn_find_by_handle(uint16_t handle);
 struct ble_ll_conn_sm *ble_ll_conn_find_by_peer_addr(const uint8_t* addr,
                                                      uint8_t addr_type);
+/* The connection to the device of the address: the same address, or with
+ * address resolution enabled, another address the resolving list resolves to
+ * the same device (e.g. two RPAs of the same IRK)
+ */
+struct ble_ll_conn_sm *ble_ll_conn_find_by_peer_dev(const uint8_t *addr,
+                                                    uint8_t addr_type);
 
 /* Perform channel map update on all connections (applies to central role) */
 void ble_ll_conn_chan_map_update(void);

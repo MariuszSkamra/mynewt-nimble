@@ -554,6 +554,53 @@ ble_ll_conn_find_by_peer_addr(const uint8_t *addr, uint8_t addr_type)
     return NULL;
 }
 
+struct ble_ll_conn_sm *
+ble_ll_conn_find_by_peer_dev(const uint8_t *addr, uint8_t addr_type)
+{
+    struct ble_ll_conn_sm *connsm;
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_PRIVACY)
+    struct ble_ll_resolv_entry *rl;
+    int idx;
+#endif
+
+    connsm = ble_ll_conn_find_by_peer_addr(addr, addr_type);
+
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_PRIVACY)
+    if (connsm || !ble_ll_resolv_enabled()) {
+        return connsm;
+    }
+
+    /* The device of the address in the resolving list */
+    if (ble_ll_addr_subtype(addr, addr_type & 0x01) == BLE_LL_ADDR_SUBTYPE_RPA) {
+        idx = ble_ll_resolv_peer_rpa_any(addr);
+        rl = (idx >= 0) ? &g_ble_ll_resolv_list[idx] : NULL;
+    } else {
+        rl = ble_ll_resolv_list_find(addr, addr_type & 0x01);
+    }
+
+    if (!rl) {
+        return NULL;
+    }
+
+    /* Connected to its identity address, or to an RPA of its IRK */
+    SLIST_FOREACH(connsm, &g_ble_ll_conn_active_list, act_sle) {
+        if (!((connsm->peer_addr_type ^ rl->rl_addr_type) & 0x01) &&
+            !memcmp(connsm->peer_addr, rl->rl_identity_addr, BLE_DEV_ADDR_LEN)) {
+            return connsm;
+        }
+
+        if (rl->rl_has_peer &&
+            (ble_ll_addr_subtype(connsm->peer_addr, connsm->peer_addr_type & 0x01) ==
+             BLE_LL_ADDR_SUBTYPE_RPA) &&
+            ble_ll_resolv_rpa(connsm->peer_addr, rl->rl_peer_irk)) {
+            return connsm;
+        }
+    }
+#endif
+
+    return connsm;
+}
+
 #if MYNEWT_VAL(BLE_LL_PHY)
 static inline int
 ble_ll_conn_phy_should_update(uint8_t pref_mask, uint8_t curr_mask)

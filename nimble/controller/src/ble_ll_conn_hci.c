@@ -543,7 +543,8 @@ ble_ll_conn_hci_create(const uint8_t *cmdbuf, uint8_t len)
         return BLE_ERR_CMD_DISALLOWED;
     }
 
-    if (ble_ll_conn_find_by_peer_addr(cmd->peer_addr, cmd->peer_addr_type)) {
+    /* Core Vol 4 Part E 7.8.12 and 7.8.66 */
+    if (ble_ll_conn_find_by_peer_dev(cmd->peer_addr, cmd->peer_addr_type)) {
         return BLE_ERR_ACL_CONN_EXISTS;
     }
 
@@ -783,7 +784,8 @@ ble_ll_conn_hci_ext_create(const uint8_t *cmdbuf, uint8_t len)
         return BLE_ERR_CMD_DISALLOWED;
     }
 
-    if (ble_ll_conn_find_by_peer_addr(cmd->peer_addr, cmd->peer_addr_type)) {
+    /* Core Vol 4 Part E 7.8.12 and 7.8.66 */
+    if (ble_ll_conn_find_by_peer_dev(cmd->peer_addr, cmd->peer_addr_type)) {
         return BLE_ERR_ACL_CONN_EXISTS;
     }
 
