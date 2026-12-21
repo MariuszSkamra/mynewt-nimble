@@ -74,6 +74,7 @@
 #define  PTS_LONG_DSC_READ_WRITE           0x001b
 #define  PTS_INC_SVC                       0x001e
 #define  PTS_CHR_READ_WRITE_ALT            0x001f
+#define PTS_SVC_CHANGE                    0x0030
 
 static uint8_t gatt_svr_pts_static_long_val[300];
 static uint8_t gatt_svr_pts_static_val[30];
@@ -271,6 +272,36 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] = {
     }, {
         0, /* No more services. */
     },
+};
+
+/* The last service, removed and added back by Change Database */
+static const struct ble_gatt_svc_def gatt_svr_change_svcs[] = {
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = PTS_UUID_DECLARE(PTS_SVC_CHANGE),
+        .characteristics = (struct ble_gatt_chr_def[]) {
+            {
+                .uuid = PTS_UUID_DECLARE(PTS_CHR_READ_WRITE_ALT),
+                .access_cb = gatt_svr_read_write_test,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_READ,
+            }, {
+                0, /* No more characteristics in this service */
+            }
+        },
+    }, {
+        0, /* No more services. */
+    },
+};
+
+/* The services Change Database removes and adds back */
+static struct {
+    const struct ble_gatt_svc_def *svc;
+    bool hidden;
+} gatt_svr_db_svcs[] = {
+    { &gatt_svr_inc_svcs[0] },
+    { &gatt_svr_svcs[0] },
+    { &gatt_svr_svcs[1] },
+    { &gatt_svr_change_svcs[0] },
 };
 
 static void
@@ -1943,17 +1974,97 @@ set_val(const void *cmd, uint16_t cmd_len, void *rsp, uint16_t *rsp_len)
     return BTP_STATUS_SUCCESS;
 }
 
+/* Removes (hides) or adds back the service, as the operation asks: true if
+ * it changed
+ */
+static bool
+change_database_svc(int idx, uint8_t op)
+{
+    uint16_t handle;
+    bool hide;
+
+    if (ble_gatts_find_svc(gatt_svr_db_svcs[idx].svc->uuid, &handle)) {
+        return false;
+    }
+
+    switch (op) {
+    case BTP_GATT_CHANGE_DB_REMOVE:
+        hide = true;
+        break;
+    case BTP_GATT_CHANGE_DB_ADD:
+        hide = false;
+        break;
+    default:
+        hide = !gatt_svr_db_svcs[idx].hidden;
+        break;
+    }
+
+    if (hide == gatt_svr_db_svcs[idx].hidden) {
+        return false;
+    }
+
+    if (ble_gatts_svc_set_visibility(handle, !hide)) {
+        return false;
+    }
+    gatt_svr_db_svcs[idx].hidden = hide;
+
+    return true;
+}
+
 static uint8_t
 change_database(const void *cmd, uint16_t cmd_len,
                 void *rsp, uint16_t *rsp_len)
 {
     const struct btp_gatt_change_database_cmd *cp = cmd;
+    uint16_t start_handle;
+    uint16_t end_handle;
+    uint16_t handle;
+    bool changed;
+    int i;
 
     SYS_LOG_DBG("")
 
+    if (cp->operation > BTP_GATT_CHANGE_DB_ANY) {
+        return BTP_STATUS_FAILED;
+    }
+
+    start_handle = le16toh(cp->start_handle);
+    end_handle = le16toh(cp->end_handle);
+    changed = false;
+
+    if ((start_handle == 0) && (end_handle == 0)) {
+        /* The IUT's choice: the last service, up to the end */
+        i = ARRAY_SIZE(gatt_svr_db_svcs) - 1;
+        if (ble_gatts_find_svc(gatt_svr_db_svcs[i].svc->uuid, &handle)) {
+            return BTP_STATUS_FAILED;
+        }
+        start_handle = handle;
+        end_handle = 0xffff;
+        changed = change_database_svc(i, cp->operation);
+    } else {
+        if ((start_handle == 0) || (start_handle > end_handle)) {
+            return BTP_STATUS_FAILED;
+        }
+
+        /* The services that start in the range */
+        for (i = 0; i < ARRAY_SIZE(gatt_svr_db_svcs); i++) {
+            if (ble_gatts_find_svc(gatt_svr_db_svcs[i].svc->uuid, &handle) ||
+                (handle < start_handle) || (handle > end_handle)) {
+                continue;
+            }
+            if (change_database_svc(i, cp->operation)) {
+                changed = true;
+            }
+        }
+    }
+
+    if (!changed) {
+        return BTP_STATUS_FAILED;
+    }
+
     ble_gatts_show_local();
 
-    ble_svc_gatt_changed(cp->start_handle, cp->end_handle);
+    ble_svc_gatt_changed(start_handle, end_handle);
 
     return BTP_STATUS_SUCCESS;
 }
@@ -2233,6 +2344,16 @@ gatt_svr_init(void)
     }
 
     rc = ble_gatts_add_svcs(gatt_svr_svcs);
+    if (rc != 0) {
+        return rc;
+    }
+
+    rc = ble_gatts_count_cfg(gatt_svr_change_svcs);
+    if (rc != 0) {
+        return rc;
+    }
+
+    rc = ble_gatts_add_svcs(gatt_svr_change_svcs);
     if (rc != 0) {
         return rc;
     }
