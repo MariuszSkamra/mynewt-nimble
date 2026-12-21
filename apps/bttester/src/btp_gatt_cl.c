@@ -202,6 +202,7 @@ disc_prim_svcs_cb(uint16_t conn_handle,
 
     if (error->status == BLE_HS_ETIMEOUT) {
         att_timeout(conn_handle);
+        discover_destroy();
         goto free;
     } else if ((error->status & 0xFF00) == BLE_HS_ERR_ATT_BASE) {
         err = (uint8_t)error->status;
@@ -284,6 +285,9 @@ disc_all_prim_svcs(const void *cmd, uint16_t cmd_len,
         return BTP_STATUS_FAILED;
     }
 
+    /* Results of an earlier procedure may be left */
+    discover_destroy();
+
     if (ble_gattc_disc_all_svcs(conn.conn_handle, disc_prim_svcs_cb,
                                 (void *) BTP_GATTC_DISC_ALL_PRIM_RP)) {
         discover_destroy();
@@ -312,6 +316,9 @@ disc_prim_uuid(const void *cmd, uint16_t cmd_len,
     if (btp2bt_uuid(cp->uuid, cp->uuid_length, &uuid)) {
         return BTP_STATUS_FAILED;
     }
+
+    /* Results of an earlier procedure may be left */
+    discover_destroy();
 
     if (ble_gattc_disc_svc_by_uuid(conn.conn_handle,
                                    &uuid.u, disc_prim_svcs_cb,
@@ -342,6 +349,7 @@ find_included_cb(uint16_t conn_handle,
 
     if (error->status == BLE_HS_ETIMEOUT) {
         att_timeout(conn_handle);
+        discover_destroy();
         goto free;
     } else if ((error->status & 0xFF00) == BLE_HS_ERR_ATT_BASE) {
         err = (uint8_t)error->status;
@@ -435,6 +443,9 @@ find_included(const void *cmd, uint16_t cmd_len,
     end_handle = le16toh(cp->end_handle);
     service_handle_arg = start_handle;
 
+    /* Results of an earlier procedure may be left */
+    discover_destroy();
+
     if (ble_gattc_find_inc_svcs(conn.conn_handle, start_handle, end_handle,
                                 find_included_cb,
                                 (void *) service_handle_arg)) {
@@ -464,6 +475,7 @@ disc_chrc_cb(uint16_t conn_handle,
 
     if (error->status == BLE_HS_ETIMEOUT) {
         att_timeout(conn_handle);
+        discover_destroy();
         goto free;
     } else if ((error->status & 0xFF00) == BLE_HS_ERR_ATT_BASE) {
         err = (uint8_t)error->status;
@@ -557,6 +569,9 @@ disc_all_chrc(const void *cmd, uint16_t cmd_len,
     start_handle = le16toh(cp->start_handle);
     end_handle = le16toh(cp->end_handle);
 
+    /* Results of an earlier procedure may be left */
+    discover_destroy();
+
     rc = ble_gattc_disc_all_chrs(conn.conn_handle,
                                  start_handle,
                                  end_handle,
@@ -594,6 +609,9 @@ disc_chrc_uuid(const void *cmd, uint16_t cmd_len,
     start_handle = le16toh(cp->start_handle);
     end_handle = le16toh(cp->end_handle);
 
+    /* Results of an earlier procedure may be left */
+    discover_destroy();
+
     rc = ble_gattc_disc_chrs_by_uuid(conn.conn_handle, start_handle,
                                      end_handle, &uuid.u, disc_chrc_cb,
                                      (void *) BTP_GATTC_DISC_CHRC_UUID_RP);
@@ -625,6 +643,7 @@ disc_all_desc_cb(uint16_t conn_handle,
 
     if (error->status == BLE_HS_ETIMEOUT) {
         att_timeout(conn_handle);
+        discover_destroy();
         goto free;
     } else if ((error->status & 0xFF00) == BLE_HS_ERR_ATT_BASE) {
         err = (uint8_t)error->status;
@@ -711,6 +730,9 @@ disc_all_desc(const void *cmd, uint16_t cmd_len,
     start_handle = le16toh(cp->start_handle) - 1;
     end_handle = le16toh(cp->end_handle);
 
+    /* Results of an earlier procedure may be left */
+    discover_destroy();
+
     rc = ble_gattc_disc_all_dscs(conn.conn_handle,
                                  start_handle,
                                  end_handle,
@@ -742,6 +764,7 @@ read_cb(uint16_t conn_handle,
 
     if (error->status == BLE_HS_ETIMEOUT) {
         att_timeout(conn_handle);
+        read_destroy();
         goto free;
     } else if ((error->status & 0xFF00) == BLE_HS_ERR_ATT_BASE) {
         err = (uint8_t)error->status;
@@ -836,6 +859,7 @@ read_uuid_cb(uint16_t conn_handle,
 
     if (error->status == BLE_HS_ETIMEOUT) {
         att_timeout(conn_handle);
+        read_destroy();
         goto free;
     } else if ((error->status & 0xFF00) == BLE_HS_ERR_ATT_BASE) {
         err = (uint8_t)error->status;
@@ -948,6 +972,7 @@ read_long_cb(uint16_t conn_handle,
 
     if (error->status == BLE_HS_ETIMEOUT) {
         att_timeout(conn_handle);
+        read_destroy();
         goto free;
     } else if ((error->status & 0xFF00) == BLE_HS_ERR_ATT_BASE) {
         err = (uint8_t)error->status;
@@ -1473,6 +1498,7 @@ read_var_cb(uint16_t conn_handle,
             err = (uint8_t)error->status;
         } else if (error->status == BLE_HS_ETIMEOUT) {
             att_timeout(conn_handle);
+            read_destroy();
             return 0;
         } else {
             err = BLE_ATT_ERR_UNLIKELY;
@@ -1480,6 +1506,7 @@ read_var_cb(uint16_t conn_handle,
     }
 
     if (ble_gap_conn_find(conn_handle, &conn)) {
+        read_destroy();
         return BTP_STATUS_FAILED;
     }
 
@@ -1493,6 +1520,7 @@ read_var_cb(uint16_t conn_handle,
         rp->data_length = 0;
         tester_event(BTP_SERVICE_ID_GATTC, BTP_GATTC_READ_MULTIPLE_VAR_RP,
                      rp, sizeof(*rp));
+        read_destroy();
         return 0;
     }
 
@@ -1536,6 +1564,8 @@ read_multiple_var(const void *cmd, uint16_t cmd_len,
         return BTP_STATUS_FAILED;
     }
 
+    read_destroy();
+
     if (!gatt_buf_reserve(sizeof(struct btp_gatt_read_rp))) {
         return BTP_STATUS_FAILED;
     }
@@ -1543,6 +1573,7 @@ read_multiple_var(const void *cmd, uint16_t cmd_len,
     if (ble_gattc_read_mult_var(conn.conn_handle, handles,
                                 cp->handles_count, read_var_cb,
                                 NULL)) {
+        read_destroy();
         return BTP_STATUS_FAILED;
     }
 
