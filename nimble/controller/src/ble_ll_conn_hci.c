@@ -1585,7 +1585,7 @@ ble_ll_conn_hci_le_start_encrypt(const uint8_t *cmdbuf, uint8_t len)
         rc = BLE_ERR_UNK_CONN_ID;
 #if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL)
     } else if (connsm->conn_role == BLE_LL_CONN_ROLE_PERIPHERAL) {
-        rc = BLE_ERR_UNSPECIFIED;
+        rc = BLE_ERR_CMD_DISALLOWED;
 #endif
     } else if (connsm->cur_ctrl_proc == BLE_LL_CTRL_PROC_ENCRYPT) {
         /*

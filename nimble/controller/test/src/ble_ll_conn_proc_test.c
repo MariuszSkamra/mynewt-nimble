@@ -612,6 +612,29 @@ TEST_CASE_SELF(test_ll_conn_param_req_rejected_keeps_params)
 }
 #endif
 
+#if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL) && MYNEWT_VAL(BLE_LL_ROLE_CENTRAL) && \
+    MYNEWT_VAL(BLE_LL_CFG_FEAT_LE_ENCRYPTION)
+/*
+ * HCI_LE_Enable_Encryption is for the Central only: a Peripheral rejects it
+ * with Command Disallowed (HCI/CCO/BV-43-C).
+ */
+TEST_CASE_SELF(test_ll_enable_encryption_periph_disallowed)
+{
+    struct ble_hci_le_start_encrypt_cp cmd = { 0 };
+    struct ble_ll_conn_sm *connsm;
+    int rc;
+
+    connsm = test_periph_conn_create();
+    cmd.conn_handle = htole16(connsm->conn_handle);
+
+    rc = ble_ll_conn_hci_le_start_encrypt((const uint8_t *)&cmd, sizeof(cmd));
+    TEST_ASSERT(rc == BLE_ERR_CMD_DISALLOWED, "rc %d", rc);
+    TEST_ASSERT(connsm->cur_ctrl_proc == BLE_LL_CTRL_PROC_IDLE);
+
+    ble_ll_conn_end(connsm, BLE_ERR_CONN_TERM_LOCAL);
+}
+#endif
+
 TEST_SUITE(ble_ll_conn_proc_test_suite)
 {
 #if MYNEWT_VAL(BLE_LL_ROLE_CENTRAL)
@@ -628,5 +651,9 @@ TEST_SUITE(ble_ll_conn_proc_test_suite)
     test_ll_conn_param_req_retry_reject_before_chan_map();
     test_ll_conn_param_req_retry_reject_without_instant();
     test_ll_conn_param_req_retry_reject_before_conn_update();
+#endif
+#if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL) && MYNEWT_VAL(BLE_LL_ROLE_CENTRAL) && \
+    MYNEWT_VAL(BLE_LL_CFG_FEAT_LE_ENCRYPTION)
+    test_ll_enable_encryption_periph_disallowed();
 #endif
 }
