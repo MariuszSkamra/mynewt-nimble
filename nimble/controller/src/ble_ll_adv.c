@@ -83,6 +83,7 @@ struct ble_ll_adv_sync {
     uint8_t auxptr_zero;
 #if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
     struct ble_ll_iso_big *big;
+    uint8_t biginfo_len;
 #endif
 };
 
@@ -2166,8 +2167,10 @@ ble_ll_adv_sync_pdu_make(uint8_t *dptr, void *pducb_arg, uint8_t *hdr_byte)
     uint8_t pdu_type;
     uint8_t ext_hdr_len;
 #if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+    uint8_t *dptr_start;
     uint8_t biginfo_len;
 #endif
+    uint8_t payload_len;
     uint32_t offset;
 
     advsm = pducb_arg;
@@ -2182,7 +2185,11 @@ ble_ll_adv_sync_pdu_make(uint8_t *dptr, void *pducb_arg, uint8_t *hdr_byte)
     /* non-connectable and non-scannable */
     adv_mode = 0;
 
-    ext_hdr_len = sync->payload_len - BLE_LL_EXT_ADV_HDR_LEN - sync->data_len;
+    payload_len = sync->payload_len;
+    ext_hdr_len = payload_len - BLE_LL_EXT_ADV_HDR_LEN - sync->data_len;
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+    dptr_start = dptr;
+#endif
     dptr[0] = (adv_mode << 6) | ext_hdr_len;
     dptr += 1;
 
@@ -2232,14 +2239,27 @@ ble_ll_adv_sync_pdu_make(uint8_t *dptr, void *pducb_arg, uint8_t *hdr_byte)
     }
 
 #if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
-    if (advsm->big) {
+    /* The BIG may have been removed since the PDU was calculated, e.g. when
+     * it is being terminated. The PDU is then sent without BIGInfo, so that
+     * no stale octets are sent in its place.
+     */
+    biginfo_len = 0;
+    if (sync->biginfo_len && (advsm->big == sync->big) &&
+        (ble_ll_iso_big_biginfo_len(advsm->big) == sync->biginfo_len)) {
         biginfo_len = ble_ll_iso_big_biginfo_copy(advsm->big, dptr,
                                                   sync->sch.start_time +
                                                   g_ble_ll_sched_offset_ticks,
                                                   sync->sch.remainder);
-
-        dptr += biginfo_len;
     }
+
+    if (biginfo_len != sync->biginfo_len) {
+        BLE_LL_ASSERT(biginfo_len == 0);
+        ext_hdr_len -= sync->biginfo_len;
+        payload_len -= sync->biginfo_len;
+        dptr_start[0] = (adv_mode << 6) | ext_hdr_len;
+    }
+
+    dptr += biginfo_len;
 #endif
 
     if (sync->data_len) {
@@ -2249,7 +2269,7 @@ ble_ll_adv_sync_pdu_make(uint8_t *dptr, void *pducb_arg, uint8_t *hdr_byte)
 
     *hdr_byte = pdu_type;
 
-    return sync->payload_len;
+    return payload_len;
 }
 
 
@@ -2424,9 +2444,8 @@ ble_ll_adv_sync_calculate(struct ble_ll_adv_sm *advsm,
 #endif
 
 #if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
-    if (advsm->big) {
-        ext_hdr_len += ble_ll_iso_big_biginfo_len(advsm->big);
-    }
+    sync->biginfo_len = advsm->big ? ble_ll_iso_big_biginfo_len(advsm->big) : 0;
+    ext_hdr_len += sync->biginfo_len;
 #endif
 
     /* AdvData always */
