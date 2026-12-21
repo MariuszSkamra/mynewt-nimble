@@ -2069,6 +2069,27 @@ change_database(const void *cmd, uint16_t cmd_len,
     return BTP_STATUS_SUCCESS;
 }
 
+#if MYNEWT_VAL(BLE_EATT_CHAN_NUM) > 0
+static uint8_t
+eatt_connect(const void *cmd, uint16_t cmd_len, void *rsp, uint16_t *rsp_len)
+{
+    const struct btp_gatt_eatt_connect_cmd *cp = cmd;
+    struct ble_gap_conn_desc desc;
+
+    SYS_LOG_DBG("");
+
+    if (ble_gap_conn_find_by_addr(&cp->address, &desc)) {
+        return BTP_STATUS_FAILED;
+    }
+
+    if (ble_eatt_connect(desc.conn_handle, cp->num_channels)) {
+        return BTP_STATUS_FAILED;
+    }
+
+    return BTP_STATUS_SUCCESS;
+}
+#endif
+
 static uint8_t
 supported_commands(const void *cmd, uint16_t cmd_len,
                    void *rsp, uint16_t *rsp_len)
@@ -2144,6 +2165,13 @@ static const struct btp_handler handlers[] = {
      .expect_len = sizeof(struct btp_gatt_change_database_cmd),
      .func = change_database,
      },
+#if MYNEWT_VAL(BLE_EATT_CHAN_NUM) > 0
+    {
+     .opcode = BTP_GATT_EATT_CONNECT,
+     .expect_len = sizeof(struct btp_gatt_eatt_connect_cmd),
+     .func = eatt_connect,
+     },
+#endif
     {
      .opcode = BTP_GATT_READ,
      .expect_len = sizeof(struct btp_gatt_read_cmd),
