@@ -1539,7 +1539,7 @@ ble_ll_hci_cb_host_buf_size(const uint8_t *cmdbuf, uint8_t len)
         return BLE_ERR_INV_HCI_CMD_PARMS;
     }
 
-    ble_ll_conn_cth_flow_set_buffers(acl_num);
+    ble_ll_conn_cth_flow_set_buffers(acl_num, acl_data_len);
 
     return BLE_ERR_SUCCESS;
 }

@@ -266,6 +266,9 @@ struct ble_ll_conn_sm
 
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_CTRL_TO_HOST_FLOW_CONTROL)
     uint16_t cth_flow_pending;
+    /* Received L2CAP data not sent to host yet, and octets of first PDU sent */
+    STAILQ_HEAD(, os_mbuf_pkthdr) cth_flow_rxq;
+    uint16_t cth_flow_rxq_offset;
 #endif
 
     /* connection event mgmt */

@@ -256,7 +256,7 @@ void ble_ll_conn_auth_pyld_timer_cb(struct ble_npl_event *ev);
 #endif
 
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_CTRL_TO_HOST_FLOW_CONTROL)
-void ble_ll_conn_cth_flow_set_buffers(uint16_t num_buffers);
+void ble_ll_conn_cth_flow_set_buffers(uint16_t num_buffers, uint16_t acl_len);
 bool ble_ll_conn_cth_flow_enable(bool enabled);
 void ble_ll_conn_cth_flow_process_cmd(const uint8_t *cmdbuf);
 #endif

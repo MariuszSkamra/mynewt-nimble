@@ -249,11 +249,14 @@ struct ble_ll_conn_cth_flow {
     bool enabled;
     uint16_t max_buffers;
     uint16_t num_buffers;
+    /* Host_ACL_Data_Packet_Length, 0 if not set */
+    uint16_t acl_len;
 };
 
 static struct ble_ll_conn_cth_flow g_ble_ll_conn_cth_flow;
 
 static struct ble_npl_event g_ble_ll_conn_cth_flow_error_ev;
+static struct ble_npl_event g_ble_ll_conn_cth_flow_rx_ev;
 
 static bool
 ble_ll_conn_cth_flow_is_enabled(void)
@@ -346,12 +349,161 @@ ble_ll_conn_cth_flow_error_fn(struct ble_npl_event *ev)
 }
 
 void
-ble_ll_conn_cth_flow_set_buffers(uint16_t num_buffers)
+ble_ll_conn_cth_flow_set_buffers(uint16_t num_buffers, uint16_t acl_len)
 {
     BLE_LL_ASSERT(num_buffers);
+    BLE_LL_ASSERT(acl_len);
 
     g_ble_ll_conn_cth_flow.max_buffers = num_buffers;
     g_ble_ll_conn_cth_flow.num_buffers = num_buffers;
+    g_ble_ll_conn_cth_flow.acl_len = acl_len;
+}
+
+/* Takes the credits for one HCI ACL data packet of received PDU: the ones
+ * taken when the PDU was received, or new ones
+ */
+static bool
+ble_ll_conn_rx_acl_credit_get(struct ble_ll_conn_sm *connsm,
+                              struct ble_mbuf_hdr *hdr)
+{
+#if MYNEWT_PKG_apache_mynewt_nimble__nimble_transport_common_hci_ipc
+    bool ipc_taken = false;
+
+    if (!(hdr->rxinfo.flags & BLE_MBUF_HDR_F_CONN_CREDIT_INT)) {
+        if (!hci_ipc_get(HCI_IPC_TYPE_ACL)) {
+            return false;
+        }
+        ipc_taken = true;
+    }
+#endif
+
+    if (ble_ll_conn_cth_flow_is_enabled() &&
+        !(hdr->rxinfo.flags & BLE_MBUF_HDR_F_CONN_CREDIT) &&
+        !ble_ll_conn_cth_flow_alloc_credit(connsm)) {
+#if MYNEWT_PKG_apache_mynewt_nimble__nimble_transport_common_hci_ipc
+        if (ipc_taken) {
+            hci_ipc_put(HCI_IPC_TYPE_ACL);
+        }
+#endif
+        return false;
+    }
+
+    hdr->rxinfo.flags &= ~(BLE_MBUF_HDR_F_CONN_CREDIT | BLE_MBUF_HDR_F_CONN_CREDIT_INT);
+
+    return true;
+}
+
+/*
+ * Sends L2CAP data of received PDUs to host in HCI ACL data packets not longer
+ * than Host_ACL_Data_Packet_Length, as host buffers and credits allow. The PDUs
+ * were acked, so they are kept until all their data is sent.
+ */
+static void
+ble_ll_conn_rx_acl_flush(struct ble_ll_conn_sm *connsm)
+{
+    struct os_mbuf_pkthdr *pkthdr;
+    struct ble_mbuf_hdr *hdr;
+    struct os_mbuf *rxpdu;
+    struct os_mbuf *om;
+    uint16_t host_len;
+    uint16_t pdu_len;
+    uint16_t offset;
+    uint16_t len;
+    uint8_t pb;
+    bool last;
+
+    while ((pkthdr = STAILQ_FIRST(&connsm->cth_flow_rxq))) {
+        rxpdu = OS_MBUF_PKTHDR_TO_MBUF(pkthdr);
+        hdr = BLE_MBUF_HDR_PTR(rxpdu);
+        pdu_len = rxpdu->om_data[1];
+        offset = connsm->cth_flow_rxq_offset;
+        host_len = g_ble_ll_conn_cth_flow.acl_len;
+
+        len = pdu_len - offset;
+        if (host_len && (len > host_len)) {
+            len = host_len;
+        }
+        last = (offset + len == pdu_len);
+        if (offset) {
+            pb = BLE_HCI_PB_MIDDLE;
+        } else {
+            pb = rxpdu->om_data[0] & BLE_LL_DATA_HDR_LLID_MASK;
+        }
+
+        om = NULL;
+        if (!last) {
+            om = os_msys_get_pkthdr(BLE_HCI_DATA_HDR_SZ + len,
+                                    sizeof(struct ble_mbuf_hdr));
+            if (!om) {
+                return;
+            }
+
+            om->om_data += BLE_HCI_DATA_HDR_SZ;
+            if (os_mbuf_appendfrom(om, rxpdu, BLE_LL_PDU_HDR_LEN + offset, len)) {
+                os_mbuf_free_chain(om);
+                return;
+            }
+        }
+
+        if (!ble_ll_conn_rx_acl_credit_get(connsm, hdr)) {
+            if (om) {
+                os_mbuf_free_chain(om);
+            }
+            return;
+        }
+
+        if (last) {
+            STAILQ_REMOVE_HEAD(&connsm->cth_flow_rxq, omp_next);
+            connsm->cth_flow_rxq_offset = 0;
+            os_mbuf_adj(rxpdu, BLE_LL_PDU_HDR_LEN + offset);
+            om = rxpdu;
+        } else {
+            connsm->cth_flow_rxq_offset += len;
+        }
+
+        /* There is room for the header in front of the data */
+        om = os_mbuf_prepend(om, BLE_HCI_DATA_HDR_SZ);
+        BLE_LL_ASSERT(om);
+        put_le16(om->om_data, (pb << 12) | connsm->conn_handle);
+        put_le16(om->om_data + 2, len);
+        ble_transport_to_hs_acl(om);
+    }
+}
+
+static void
+ble_ll_conn_cth_flow_rx_fn(struct ble_npl_event *ev)
+{
+    struct ble_ll_conn_sm *connsm;
+
+    SLIST_FOREACH(connsm, &g_ble_ll_conn_active_list, act_sle) {
+        ble_ll_conn_rx_acl_flush(connsm);
+    }
+}
+
+/* Frees received PDUs not sent to host yet */
+static void
+ble_ll_conn_rx_acl_free(struct ble_ll_conn_sm *connsm)
+{
+    struct os_mbuf_pkthdr *pkthdr;
+#if MYNEWT_PKG_apache_mynewt_nimble__nimble_transport_common_hci_ipc
+    struct ble_mbuf_hdr *hdr;
+#endif
+    struct os_mbuf *rxpdu;
+
+    while ((pkthdr = STAILQ_FIRST(&connsm->cth_flow_rxq))) {
+        STAILQ_REMOVE_HEAD(&connsm->cth_flow_rxq, omp_next);
+        rxpdu = OS_MBUF_PKTHDR_TO_MBUF(pkthdr);
+#if MYNEWT_PKG_apache_mynewt_nimble__nimble_transport_common_hci_ipc
+        hdr = BLE_MBUF_HDR_PTR(rxpdu);
+        if (hdr->rxinfo.flags & BLE_MBUF_HDR_F_CONN_CREDIT_INT) {
+            hci_ipc_put(HCI_IPC_TYPE_ACL);
+        }
+#endif
+        /* Its flow control credit is returned with all pending ones */
+        os_mbuf_free_chain(rxpdu);
+    }
+
+    connsm->cth_flow_rxq_offset = 0;
 }
 
 bool
@@ -401,6 +553,9 @@ ble_ll_conn_cth_flow_process_cmd(const uint8_t *cmdbuf)
             ble_ll_conn_cth_flow_free_credit(connsm, cp->h[i].count);
         }
     }
+
+    /* Received data may wait for these credits */
+    ble_ll_event_add(&g_ble_ll_conn_cth_flow_rx_ev);
 }
 #endif
 
@@ -2154,6 +2309,10 @@ ble_ll_conn_sm_new(struct ble_ll_conn_sm *connsm)
 
     /* Initialize transmit queue and ack/flow control elements */
     STAILQ_INIT(&connsm->conn_txq);
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_CTRL_TO_HOST_FLOW_CONTROL)
+    STAILQ_INIT(&connsm->cth_flow_rxq);
+    connsm->cth_flow_rxq_offset = 0;
+#endif
     connsm->conn_txq_num_data_pkt = 0;
     connsm->conn_txq_num_zero_pkt = 0;
     connsm->cur_tx_pdu = NULL;
@@ -2328,6 +2487,7 @@ ble_ll_conn_end(struct ble_ll_conn_sm *connsm, uint8_t ble_err)
 #endif
 
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_CTRL_TO_HOST_FLOW_CONTROL)
+    ble_ll_conn_rx_acl_free(connsm);
     ble_ll_conn_cth_flow_free_credit(connsm, connsm->cth_flow_pending);
 #endif
 
@@ -3090,6 +3250,11 @@ ble_ll_conn_event_end(struct ble_npl_event *ev)
     ble_ll_trace_u32x2(BLE_LL_TRACE_ID_CONN_EV_END, connsm->conn_handle,
                        connsm->event_cntr);
 
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_CTRL_TO_HOST_FLOW_CONTROL)
+    /* Host buffers may have been freed since */
+    ble_ll_conn_rx_acl_flush(connsm);
+#endif
+
     ble_ll_scan_chk_resume();
 
     /* If we have transmitted the terminate IND successfully, we are done */
@@ -3751,6 +3916,16 @@ ble_ll_conn_rx_data_pdu(struct os_mbuf *rxpdu, struct ble_mbuf_hdr *hdr)
         STATS_INC(ble_ll_conn_stats, rx_l2cap_pdus);
         STATS_INCN(ble_ll_conn_stats, rx_l2cap_bytes, acl_len);
 
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_CTRL_TO_HOST_FLOW_CONTROL)
+        if (!STAILQ_EMPTY(&connsm->cth_flow_rxq) ||
+            (g_ble_ll_conn_cth_flow.acl_len &&
+             (acl_len > g_ble_ll_conn_cth_flow.acl_len))) {
+            STAILQ_INSERT_TAIL(&connsm->cth_flow_rxq, OS_MBUF_PKTHDR(rxpdu), omp_next);
+            ble_ll_conn_rx_acl_flush(connsm);
+            return;
+        }
+#endif
+
         /* NOTE: there should be at least two bytes available */
         BLE_LL_ASSERT(OS_MBUF_LEADINGSPACE(rxpdu) >= 2);
         os_mbuf_prepend(rxpdu, 2);
@@ -3832,6 +4007,14 @@ ble_ll_conn_rx_isr_end(uint8_t *rxbuf, struct ble_mbuf_hdr *rxhdr)
     if (!BLE_MBUF_HDR_CRC_OK(rxhdr)) {
         alloc_rxpdu = false;
     }
+
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_CTRL_TO_HOST_FLOW_CONTROL)
+    /* Received L2CAP data waits for host buffers: nak more until it is sent */
+    if (alloc_rxpdu && BLE_LL_LLID_IS_DATA(hdr_byte) && (rx_pyld_len > 0) &&
+        !STAILQ_EMPTY(&connsm->cth_flow_rxq)) {
+        alloc_rxpdu = false;
+    }
+#endif
 
 #if MYNEWT_PKG_apache_mynewt_nimble__nimble_transport_common_hci_ipc
     /* If IPC transport is used, make sure there is buffer available on app side
@@ -4664,6 +4847,7 @@ ble_ll_conn_module_reset(void)
     g_ble_ll_conn_cth_flow.enabled = false;
     g_ble_ll_conn_cth_flow.max_buffers = 1;
     g_ble_ll_conn_cth_flow.num_buffers = 1;
+    g_ble_ll_conn_cth_flow.acl_len = 0;
 #endif
 
 #if MYNEWT_VAL(BLE_LL_CONN_STRICT_SCHED)
@@ -4718,6 +4902,7 @@ ble_ll_conn_module_init(void)
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_CTRL_TO_HOST_FLOW_CONTROL)
     ble_npl_event_init(&g_ble_ll_conn_cth_flow_error_ev,
                        ble_ll_conn_cth_flow_error_fn, NULL);
+    ble_npl_event_init(&g_ble_ll_conn_cth_flow_rx_ev, ble_ll_conn_cth_flow_rx_fn, NULL);
 #endif
 
     /* Call reset to finish reset of initialization */
