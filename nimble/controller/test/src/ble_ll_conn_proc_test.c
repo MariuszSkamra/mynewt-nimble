@@ -610,6 +610,40 @@ TEST_CASE_SELF(test_ll_conn_param_req_rejected_keeps_params)
 
     ble_ll_conn_end(connsm, BLE_ERR_CONN_TERM_LOCAL);
 }
+/*
+ * Central moves the anchor point: a connection update with the same
+ * parameters, which the host is not told about. The procedure ends at the
+ * instant all the same, so that the next one can start.
+ */
+TEST_CASE_SELF(test_ll_conn_update_anchor_move_ends)
+{
+    struct ble_ll_conn_sm *connsm;
+    int rc;
+
+    connsm = test_central_conn_create();
+
+    rc = ble_ll_conn_move_anchor(connsm, 1);
+    TEST_ASSERT_FATAL(rc == 0);
+    TEST_ASSERT_FATAL(connsm->cur_ctrl_proc == BLE_LL_CTRL_PROC_CONN_UPDATE);
+    TEST_ASSERT(test_tx_conn_update_interval(connsm) == TEST_CONN_ITVL);
+    TEST_ASSERT_FATAL(connsm->flags.conn_update_sched);
+
+    /* End of connection event, next one is at the instant */
+    connsm->event_cntr = connsm->conn_update_req.instant - 1;
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_ENHANCED_CONN_UPDATE)
+    connsm->subrate_base_event = connsm->event_cntr;
+#endif
+    ble_npl_event_run(&connsm->conn_ev_end);
+    ble_ll_sched_rmv_elem(&connsm->conn_sch);
+
+    TEST_ASSERT(!connsm->flags.conn_update_sched);
+    TEST_ASSERT(!connsm->flags.conn_update_host_w4event);
+    TEST_ASSERT(connsm->cur_ctrl_proc == BLE_LL_CTRL_PROC_IDLE,
+                "procedure %d not ended", connsm->cur_ctrl_proc);
+    TEST_ASSERT(!IS_PENDING_CTRL_PROC(connsm, BLE_LL_CTRL_PROC_CONN_UPDATE));
+
+    ble_ll_conn_end(connsm, BLE_ERR_CONN_TERM_LOCAL);
+}
 #endif
 
 TEST_SUITE(ble_ll_conn_proc_test_suite)
@@ -618,6 +652,7 @@ TEST_SUITE(ble_ll_conn_proc_test_suite)
     test_ll_conn_param_req_collision_ind_queued();
     test_ll_conn_param_req_collision_instant_pending();
     test_ll_conn_param_req_rejected_keeps_params();
+    test_ll_conn_update_anchor_move_ends();
 #endif
 #if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL)
     test_ll_conn_param_req_deferred_by_chan_map();

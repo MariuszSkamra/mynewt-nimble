@@ -2701,6 +2701,9 @@ ble_ll_conn_next_event(struct ble_ll_conn_sm *connsm)
             (connsm->supervision_tmo != upd->timeout)) {
             connsm->flags.conn_update_host_w4event = 1;
             connsm->flags.conn_update_host_initd = 0;
+        } else if (connsm->cur_ctrl_proc == BLE_LL_CTRL_PROC_CONN_UPDATE) {
+            /* No event to the host ends the procedure, e.g. an anchor move */
+            ble_ll_ctrl_proc_stop(connsm, BLE_LL_CTRL_PROC_CONN_UPDATE);
         }
 
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_ENHANCED_CONN_UPDATE)
