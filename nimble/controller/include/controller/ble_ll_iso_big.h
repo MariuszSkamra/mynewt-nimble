@@ -43,6 +43,11 @@ int ble_ll_iso_big_hci_terminate(const uint8_t *cmdbuf, uint8_t len);
 void ble_ll_iso_big_hci_evt_complete(void);
 
 void ble_ll_iso_big_padv_offset_set(int32_t offset_us);
+/* Whether an event of a BIG, now or in the future, overlaps the scheduler
+ * item from start to end (ticks): if so, *busy_end is when it ends
+ */
+bool ble_ll_iso_big_sched_overlap(uint32_t start, uint32_t end,
+                                  uint32_t *busy_end);
 
 void ble_ll_iso_big_init(void);
 void ble_ll_iso_big_reset(void);

@@ -2453,6 +2453,13 @@ ble_ll_adv_sync_calculate(struct ble_ll_adv_sm *advsm,
     sync->payload_len = ext_hdr_len + sync->data_len;
 }
 
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+/* BIGInfo in ACAD of an encrypted BIG: AD length and type, and 57 octets */
+#define BLE_LL_ADV_SYNC_BIGINFO_MAX_LEN (59)
+/* Attempts to place the first event of a train clear of the BIG events */
+#define BLE_LL_ADV_SYNC_ANCHOR_TRIES    (4)
+#endif
+
 static void
 ble_ll_adv_periodic_schedule_first(struct ble_ll_adv_sm *advsm,
                                    bool first_pdu)
@@ -2460,6 +2467,13 @@ ble_ll_adv_periodic_schedule_first(struct ble_ll_adv_sm *advsm,
     struct ble_ll_adv_sync *sync;
     struct ble_ll_sched_item *sch;
     uint32_t max_usecs;
+    uint32_t anchor_usecs;
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+    uint16_t anchor_payload_len;
+    uint32_t busy_end;
+    int tries;
+#endif
+    os_sr_t sr;
     uint8_t chan;
     int rc;
 
@@ -2488,6 +2502,23 @@ ble_ll_adv_periodic_schedule_first(struct ble_ll_adv_sm *advsm,
 
     /* sync is always non-connectable and non-scannable*/
     max_usecs = ble_ll_pdu_us(sync->payload_len, advsm->sec_phy);
+    anchor_usecs = max_usecs;
+
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+    /* The anchor of the train is chosen where the PDU fits also once a BIG
+     * adds its BIGInfo, clear of the events of the BIGs. Later events are
+     * not moved, and a BIG is not preempted, so a train that overlaps the
+     * events of a BIG of another set would not be sent again.
+     */
+    if (first_pdu && !advsm->big) {
+        anchor_payload_len = sync->payload_len + BLE_LL_ADV_SYNC_BIGINFO_MAX_LEN;
+        if (!sync->ext_hdr_flags) {
+            anchor_payload_len += BLE_LL_EXT_ADV_FLAGS_SIZE;
+        }
+        anchor_payload_len = MIN(anchor_payload_len, BLE_LL_MAX_PAYLOAD_LEN);
+        anchor_usecs = ble_ll_pdu_us(anchor_payload_len, advsm->sec_phy);
+    }
+#endif
 
     sch = &sync->sch;
 
@@ -2504,13 +2535,40 @@ ble_ll_adv_periodic_schedule_first(struct ble_ll_adv_sm *advsm,
 
     sch->start_time = advsm->padv_event_start - g_ble_ll_sched_offset_ticks;
     sch->remainder = advsm->padv_event_start_rem_us;
-    sch->end_time = advsm->padv_event_start + ble_ll_tmr_u2t_up(max_usecs);
+    sch->end_time = advsm->padv_event_start + ble_ll_tmr_u2t_up(anchor_usecs);
 
     rc = ble_ll_sched_periodic_adv(sch, first_pdu);
+
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+    /* The BIG events after the one scheduled are not in the scheduler yet */
+    for (tries = 0; first_pdu && !rc && (tries < BLE_LL_ADV_SYNC_ANCHOR_TRIES);
+         tries++) {
+        if (!ble_ll_iso_big_sched_overlap(sch->start_time, sch->end_time,
+                                          &busy_end)) {
+            break;
+        }
+
+        ble_ll_sched_rmv_elem(sch);
+        sch->start_time = busy_end;
+        sch->remainder = 0;
+        sch->end_time = busy_end + g_ble_ll_sched_offset_ticks +
+                        ble_ll_tmr_u2t_up(anchor_usecs);
+        rc = ble_ll_sched_periodic_adv(sch, first_pdu);
+    }
+#endif
+
     if (rc) {
         STATS_INC(ble_ll_stats, periodic_adv_drop_event);
         ble_ll_event_add(&advsm->adv_periodic_txdone_ev);
         return;
+    }
+
+    /* Only the PDU sent now is reserved */
+    if (anchor_usecs != max_usecs) {
+        OS_ENTER_CRITICAL(sr);
+        sch->end_time = sch->start_time + g_ble_ll_sched_offset_ticks +
+                        ble_ll_tmr_u2t_up(max_usecs);
+        OS_EXIT_CRITICAL(sr);
     }
 
     sync->start_time = sch->start_time + g_ble_ll_sched_offset_ticks;

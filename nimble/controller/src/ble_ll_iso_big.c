@@ -108,6 +108,54 @@ big_sched_set(struct ble_ll_iso_big *big)
     }
 }
 
+bool
+ble_ll_iso_big_sched_overlap(uint32_t start, uint32_t end, uint32_t *busy_end)
+{
+    struct ble_ll_iso_big *big;
+    uint32_t period_us;
+    uint32_t ev_start;
+    uint32_t ev_end;
+    uint32_t dur;
+    uint32_t k;
+    bool overlap = false;
+    int i;
+    int j;
+
+    for (i = 0; i < BIG_POOL_SIZE; i++) {
+        big = &big_pool[i];
+        if ((big->handle == BIG_HANDLE_INVALID) || !big->anchor_offset) {
+            continue;
+        }
+
+        period_us = big->iso_interval * 1250;
+        /* As big_sched_set() does, with a Control PDU in the event, and a
+         * tick for rounding on each side
+         */
+        dur = g_ble_ll_sched_offset_ticks + ble_ll_tmr_u2t_up(big->sync_delay) +
+              1 + 10 + 2;
+
+        ev_start = big->sch.start_time - 1;
+        if (LL_TMR_GT(start, ev_start)) {
+            k = ble_ll_tmr_t2u(start - ev_start) / period_us;
+            ev_start += ble_ll_tmr_u2t(k * period_us);
+        }
+
+        /* The event at or before start, and the next one */
+        for (j = 0; j < 2; j++) {
+            ev_end = ev_start + dur;
+            if (LL_TMR_GT(ev_end, start) && LL_TMR_GT(end, ev_start)) {
+                if (!overlap || LL_TMR_GT(ev_end, *busy_end)) {
+                    *busy_end = ev_end;
+                }
+                overlap = true;
+            }
+            ev_start += ble_ll_tmr_u2t(period_us);
+        }
+    }
+
+    return overlap;
+}
+
 static void
 ble_ll_iso_big_biginfo_chanmap_update(struct ble_ll_iso_big *big)
 {
