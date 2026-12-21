@@ -22,6 +22,7 @@
 #include <nimble/ble.h>
 #include <nimble/hci_common.h>
 #include <testutil/testutil.h>
+#include <controller/ble_ll.h>
 #include <controller/ble_ll_iso_big.h>
 #include "ble_ll_conn_priv.h"
 
@@ -122,8 +123,37 @@ TEST_CASE_SELF(test_ll_hci_terminate_big_len)
 }
 #endif
 
+#if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL) && MYNEWT_VAL(BLE_LL_ROLE_CENTRAL)
+/*
+ * With one connection only, no state in which a second connection would be
+ * created is reported as supported.
+ */
+TEST_CASE_SELF(test_ll_hci_supp_states_max_conn)
+{
+    /* Initiating with Central, connectable advertising with Central or
+     * Peripheral, initiating with Peripheral
+     */
+    const uint64_t second_conn = (1ULL << 28) | (0x3fULL << 35) | (1ULL << 41);
+    uint64_t states;
+
+    states = ble_ll_read_supp_states();
+
+    if (MYNEWT_VAL(BLE_MAX_CONNECTIONS) > 1) {
+        TEST_ASSERT((states & second_conn) == second_conn);
+    } else {
+        TEST_ASSERT((states & second_conn) == 0, "states 0x%llx",
+                    (unsigned long long)states);
+    }
+    /* Advertising as Peripheral, without a second connection */
+    TEST_ASSERT(states & (1ULL << 20));
+}
+#endif
+
 TEST_SUITE(ble_ll_hci_test_suite)
 {
+#if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL) && MYNEWT_VAL(BLE_LL_ROLE_CENTRAL)
+    test_ll_hci_supp_states_max_conn();
+#endif
 #if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL) || MYNEWT_VAL(BLE_LL_ROLE_CENTRAL)
     test_ll_hci_conn_update_len();
 #endif

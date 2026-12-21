@@ -309,6 +309,20 @@ static const uint64_t g_ble_ll_host_controlled_features =
     BLE_LL_S_LDCA_PERIPH             |       \
     BLE_LL_S_INIT_PERIPH)
 
+/* States in which the Link Layer, already in a connection, would create
+ * another one
+ */
+#define BLE_LL_S_SECOND_CONN                \
+(                                           \
+    BLE_LL_S_INIT_CENTRAL           |       \
+    BLE_LL_S_CA_CENTRAL             |       \
+    BLE_LL_S_HDCA_CENTRAL           |       \
+    BLE_LL_S_LDCA_CENTRAL           |       \
+    BLE_LL_S_CA_PERIPH              |       \
+    BLE_LL_S_HDCA_PERIPH            |       \
+    BLE_LL_S_LDCA_PERIPH            |       \
+    BLE_LL_S_INIT_PERIPH)
+
 /* The global BLE LL data object */
 struct ble_ll_obj g_ble_ll_data;
 
@@ -1513,7 +1527,11 @@ ble_ll_event_remove(struct ble_npl_event *ev)
 uint64_t
 ble_ll_read_supp_states(void)
 {
+#if MYNEWT_VAL(BLE_MAX_CONNECTIONS) > 1
     return BLE_LL_SUPPORTED_STATES;
+#else
+    return BLE_LL_SUPPORTED_STATES & ~BLE_LL_S_SECOND_CONN;
+#endif
 }
 
 /**
