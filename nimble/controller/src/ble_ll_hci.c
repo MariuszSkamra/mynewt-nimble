@@ -787,7 +787,7 @@ ble_ll_is_valid_adv_mode(uint8_t ocf)
 #if MYNEWT_VAL(BLE_VERSION) >= 51
     case BLE_HCI_OCF_LE_PERIODIC_ADV_RECEIVE_ENABLE:
 #endif
-#if MYNEWT_VAL(BLE_VERSION) >= 54
+#if MYNEWT_VAL(BLE_LL_ADV_CODING_SELECTION)
     case BLE_HCI_OCF_LE_SET_EXT_ADV_PARAM_V2:
 #endif
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_PERIODIC_ADV_SYNC_TRANSFER)
@@ -1357,7 +1357,7 @@ ble_ll_hci_le_cmd_proc(const uint8_t *cmdbuf, uint8_t len, uint16_t ocf,
         break;
 #endif
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_EXT_ADV)
-#if MYNEWT_VAL(BLE_VERSION) >= 54
+#if MYNEWT_VAL(BLE_LL_ADV_CODING_SELECTION)
     case BLE_HCI_OCF_LE_SET_EXT_ADV_PARAM_V2:
         rc = ble_ll_adv_ext_set_param_v2(cmdbuf, len, rspbuf, rsplen);
         break;

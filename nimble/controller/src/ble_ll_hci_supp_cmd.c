@@ -318,7 +318,7 @@ static const uint8_t octet_46 = OCTET(
     CMD_BIT(0) /* HCI LE Set Default Subrate */
     CMD_BIT(1) /* HCI LE Subrate Request */
 #endif
-#if MYNEWT_VAL(BLE_VERSION) >= 54 && MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_EXT_ADV)
+#if MYNEWT_VAL(BLE_LL_ADV_CODING_SELECTION) && MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_EXT_ADV)
     CMD_BIT(2) /* HCI LE Set Extended Advertising Parameters [v2] */
 #endif
 );
