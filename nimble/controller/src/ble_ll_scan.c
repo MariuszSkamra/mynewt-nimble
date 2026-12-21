@@ -1321,7 +1321,8 @@ ble_ll_scan_rx_filter(uint8_t own_addr_type, uint8_t scan_filt_policy,
             /* fall-through */
         case BLE_LL_ADDR_SUBTYPE_IDENTITY:
             /* If AdvA is an identity address, we need to check if that device
-             * was added to RL in order to use proper privacy mode.
+             * was added to RL in order to use proper privacy mode. The privacy
+             * mode applies also with address resolution disabled.
              */
             rl = ble_ll_resolv_list_find(addrd->adva, addrd->adva_type);
             if (!rl) {
@@ -1346,7 +1347,8 @@ ble_ll_scan_rx_filter(uint8_t own_addr_type, uint8_t scan_filt_policy,
         switch (ble_ll_addr_subtype(addrd->targeta, addrd->targeta_type)) {
         case BLE_LL_ADDR_SUBTYPE_RPA:
             /* Check if TargetA can be resolved using the same RL entry as AdvA */
-            if (rl && ble_ll_resolv_rpa(addrd->targeta, rl->rl_local_irk)) {
+            if (rl && ble_ll_resolv_enabled() &&
+                ble_ll_resolv_rpa(addrd->targeta, rl->rl_local_irk)) {
                 addrd->targeta_resolved = 1;
                 break;
             }
