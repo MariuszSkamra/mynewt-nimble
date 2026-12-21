@@ -411,7 +411,6 @@ ble_gatt_eatt_read_cl_uuid_cb(uint16_t conn_handle,
         rc = ble_gattc_write_flat(conn_handle, attr->handle, &client_supported_feat, 1,
                                   ble_gatt_eatt_write_cl_cb, NULL);
         BLE_EATT_LOG_DEBUG("eatt: %s , write rc = %d \n", __func__, rc);
-        assert(rc == 0);
         return 0;
     }
 
@@ -454,8 +453,12 @@ ble_eatt_gap_event(struct ble_gap_event *event, void *arg)
 
         break;
     case BLE_GAP_EVENT_DISCONNECT:
-        eatt = ble_eatt_find_by_conn_handle(event->disconnect.conn.conn_handle);
-        assert(eatt == NULL);
+        /* The bearers connected are freed with their channels. A bearer
+         * still being set up has no channel yet.
+         */
+        while ((eatt = ble_eatt_find_by_conn_handle(event->disconnect.conn.conn_handle))) {
+            ble_eatt_free(eatt);
+        }
         break;
     default:
         break;
