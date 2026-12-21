@@ -4339,20 +4339,12 @@ ble_ll_conn_periph_start(uint8_t *rxbuf, uint8_t pat, struct ble_mbuf_hdr *rxhdr
     uint8_t *dptr;
     struct ble_ll_conn_sm *connsm;
 
-    /* Ignore the connection request if we are already connected*/
+    /* Ignore the connection request if we are already connected to the
+     * device, also by another address of it (Core Vol 6 Part B 4.4.2.3)
+     */
     inita = rxbuf + BLE_LL_PDU_HDR_LEN;
-    SLIST_FOREACH(connsm, &g_ble_ll_conn_active_list, act_sle) {
-        if (!memcmp(&connsm->peer_addr, inita, BLE_DEV_ADDR_LEN)) {
-            if (rxbuf[0] & BLE_ADV_PDU_HDR_TXADD_MASK) {
-                if (connsm->peer_addr_type & 1) {
-                    return 0;
-                }
-            } else {
-                if ((connsm->peer_addr_type & 1) == 0) {
-                    return 0;
-                }
-            }
-        }
+    if (ble_ll_conn_find_by_peer_dev(inita, pat)) {
+        return 0;
     }
 
     /* Allocate a connection. If none available, dont do anything */

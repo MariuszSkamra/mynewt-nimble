@@ -25,6 +25,8 @@ syscfg.vals:
     BLE_EXT_ADV: 1
     BLE_PERIODIC_ADV: 1
     BLE_PERIODIC_ADV_SYNC_TRANSFER: 1
+    # A connection request from a peer already connected to
+    BLE_MAX_CONNECTIONS: 2
 
     # Prevent priority conflict with controller task.
     MCU_TIMER_POLLER_PRIO: 1

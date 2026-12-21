@@ -4596,7 +4596,18 @@ ble_ll_adv_rx_req(uint8_t pdu_type, struct os_mbuf *rxpdu)
         }
     } else if (pdu_type == BLE_ADV_PDU_TYPE_AUX_CONNECT_REQ) {
 #if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL)
-        /* See if the device is already connected */
+        /* See if the device is already connected, by its identity address
+         * if resolved. A connection to an RPA not resolved yet is found by
+         * the Link Layer task, as it needs the IRKs.
+         */
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_PRIVACY)
+        if (rl && (ble_hdr->rxinfo.flags & BLE_MBUF_HDR_F_RESOLVED)) {
+            if (ble_ll_conn_find_by_peer_addr(rl->rl_identity_addr,
+                                              rl->rl_addr_type)) {
+                return -1;
+            }
+        }
+#endif
         if (ble_ll_conn_find_by_peer_addr(peer, peer_addr_type)) {
             return -1;
         }

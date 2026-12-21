@@ -612,6 +612,51 @@ TEST_CASE_SELF(test_ll_conn_param_req_rejected_keeps_params)
 }
 #endif
 
+#if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL)
+/* A CONNECT_IND from a peer already connected to by its identity address,
+ * which sent the request from an RPA resolved to that identity, is ignored
+ */
+TEST_CASE_SELF(test_ll_conn_periph_start_already_connected)
+{
+    static const uint8_t ident[BLE_DEV_ADDR_LEN] = { 1, 2, 3, 4, 5, 0xc0 };
+    struct ble_ll_conn_sm *connsm;
+    struct ble_mbuf_hdr hdr;
+    uint8_t rxbuf[BLE_CONNECT_REQ_PDU_LEN];
+    uint8_t *dptr;
+
+    connsm = test_periph_conn_create();
+    memcpy(connsm->peer_addr, ident, BLE_DEV_ADDR_LEN);
+    connsm->peer_addr_type = BLE_ADDR_PUBLIC;
+
+    /* InitA is a random RPA over the air, replaced by the identity address
+     * it resolved to
+     */
+    memset(rxbuf, 0, sizeof(rxbuf));
+    rxbuf[0] = BLE_ADV_PDU_TYPE_CONNECT_IND | BLE_ADV_PDU_HDR_TXADD_RAND;
+    rxbuf[1] = BLE_CONNECT_REQ_LEN;
+    memcpy(rxbuf + BLE_LL_PDU_HDR_LEN, ident, BLE_DEV_ADDR_LEN);
+
+    dptr = rxbuf + BLE_LL_CONN_REQ_ADVA_OFF + BLE_DEV_ADDR_LEN;
+    put_le32(dptr, 0x8e89bed6 ^ 0x12345678);
+    dptr[7] = 1;
+    put_le16(dptr + 10, TEST_CONN_ITVL);
+    put_le16(dptr + 14, TEST_CONN_TIMEOUT);
+    memset(dptr + 16, 0xff, BLE_LL_CHAN_MAP_LEN - 1);
+    dptr[16 + BLE_LL_CHAN_MAP_LEN - 1] = 0x1f;
+    dptr[21] = 5;
+
+    memset(&hdr, 0, sizeof(hdr));
+    hdr.beg_cputime = ble_ll_tmr_get();
+
+    TEST_ASSERT(ble_ll_conn_periph_start(rxbuf, BLE_ADDR_PUBLIC_ID, &hdr,
+                                         false) == 0);
+    TEST_ASSERT(SLIST_FIRST(&g_ble_ll_conn_active_list) == connsm);
+    TEST_ASSERT(SLIST_NEXT(connsm, act_sle) == NULL);
+
+    ble_ll_conn_end(connsm, BLE_ERR_CONN_TERM_LOCAL);
+}
+#endif
+
 TEST_SUITE(ble_ll_conn_proc_test_suite)
 {
 #if MYNEWT_VAL(BLE_LL_ROLE_CENTRAL)
@@ -628,5 +673,6 @@ TEST_SUITE(ble_ll_conn_proc_test_suite)
     test_ll_conn_param_req_retry_reject_before_chan_map();
     test_ll_conn_param_req_retry_reject_without_instant();
     test_ll_conn_param_req_retry_reject_before_conn_update();
+    test_ll_conn_periph_start_already_connected();
 #endif
 }
