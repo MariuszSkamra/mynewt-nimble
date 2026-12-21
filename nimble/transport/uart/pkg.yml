@@ -30,3 +30,4 @@ pkg.deps:
 
 pkg.apis:
     - ble_transport
+    - ble_transport_hs_acl_room

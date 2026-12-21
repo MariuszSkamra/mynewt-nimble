@@ -48,6 +48,8 @@ struct hci_uart_tx {
 };
 
 static STAILQ_HEAD(, hci_uart_tx) tx_q;
+/* ACL data packets in the TX queue or to come, which took their room */
+static uint16_t tx_q_acl_room;
 
 static struct os_mempool pool_tx_q;
 static uint8_t pool_tx_q_buf[ OS_MEMPOOL_BYTES(TX_Q_SIZE,
@@ -121,6 +123,9 @@ hci_uart_tx_char(void *arg)
             os_mbuf_free_chain(tx->om);
             OS_ENTER_CRITICAL(sr);
             STAILQ_REMOVE_HEAD(&tx_q, tx_q_next);
+            if ((tx->type == HCI_H4_ACL) && tx_q_acl_room) {
+                tx_q_acl_room--;
+            }
             OS_EXIT_CRITICAL(sr);
             os_memblock_put(&pool_tx_q, tx);
         }
@@ -202,6 +207,38 @@ ble_transport_to_hs_evt_impl(void *buf)
     hal_uart_start_tx(MYNEWT_VAL(BLE_TRANSPORT_UART_PORT));
 
     return 0;
+}
+
+/* ACL data to host can't be dropped, as the controller acked it: it takes its
+ * part of the TX queue before, and the controller naks the PDU if there is
+ * none, so that events still find a free entry.
+ */
+int
+ble_transport_to_hs_acl_room_get(void)
+{
+    os_sr_t sr;
+    int rc;
+
+    OS_ENTER_CRITICAL(sr);
+    rc = tx_q_acl_room < MYNEWT_VAL(BLE_TRANSPORT_ACL_FROM_LL_COUNT);
+    if (rc) {
+        tx_q_acl_room++;
+    }
+    OS_EXIT_CRITICAL(sr);
+
+    return rc;
+}
+
+void
+ble_transport_to_hs_acl_room_put(void)
+{
+    os_sr_t sr;
+
+    OS_ENTER_CRITICAL(sr);
+    if (tx_q_acl_room) {
+        tx_q_acl_room--;
+    }
+    OS_EXIT_CRITICAL(sr);
 }
 
 int

@@ -49,6 +49,42 @@
 #include <nimble/transport/hci_ipc.h>
 #endif
 
+/* Room in the transport for the ACL data packets to host: the controller takes
+ * it before it acks a PDU, and naks the PDU when there is none, as the
+ * transport can't drop data that was acked.
+ */
+#if MYNEWT_PKG_apache_mynewt_nimble__nimble_transport_common_hci_ipc
+#define BLE_LL_CONN_HS_ACL_ROOM     (1)
+
+static inline bool
+ble_ll_conn_hs_acl_room_get(void)
+{
+    return hci_ipc_get(HCI_IPC_TYPE_ACL);
+}
+
+static inline void
+ble_ll_conn_hs_acl_room_put(void)
+{
+    hci_ipc_put(HCI_IPC_TYPE_ACL);
+}
+#elif defined(MYNEWT_API_ble_transport_hs_acl_room)
+#define BLE_LL_CONN_HS_ACL_ROOM     (1)
+
+static inline bool
+ble_ll_conn_hs_acl_room_get(void)
+{
+    return ble_transport_to_hs_acl_room_get();
+}
+
+static inline void
+ble_ll_conn_hs_acl_room_put(void)
+{
+    ble_transport_to_hs_acl_room_put();
+}
+#else
+#define BLE_LL_CONN_HS_ACL_ROOM     (0)
+#endif
+
 #if (BLETEST_THROUGHPUT_TEST == 1)
 extern void bletest_completed_pkt(uint16_t handle);
 #endif
@@ -3767,9 +3803,9 @@ ble_ll_conn_rx_data_pdu(struct os_mbuf *rxpdu, struct ble_mbuf_hdr *hdr)
 
     /* Free buffer */
 conn_rx_data_pdu_end:
-#if MYNEWT_PKG_apache_mynewt_nimble__nimble_transport_common_hci_ipc
+#if BLE_LL_CONN_HS_ACL_ROOM
     if (hdr->rxinfo.flags & BLE_MBUF_HDR_F_CONN_CREDIT_INT) {
-        hci_ipc_put(HCI_IPC_TYPE_ACL);
+        ble_ll_conn_hs_acl_room_put();
     }
 #endif
 
@@ -3833,12 +3869,13 @@ ble_ll_conn_rx_isr_end(uint8_t *rxbuf, struct ble_mbuf_hdr *rxhdr)
         alloc_rxpdu = false;
     }
 
-#if MYNEWT_PKG_apache_mynewt_nimble__nimble_transport_common_hci_ipc
-    /* If IPC transport is used, make sure there is buffer available on app side
-     * for this PDU. We'll just nak in LL if there are no free buffers.
+#if BLE_LL_CONN_HS_ACL_ROOM
+    /* Make sure there is room in the transport for this PDU's data to host,
+     * e.g. a buffer on the app side with IPC. We'll just nak in LL if there
+     * is none.
      */
     if (alloc_rxpdu && BLE_LL_LLID_IS_DATA(hdr_byte) && (rx_pyld_len > 0)) {
-        if (hci_ipc_get(HCI_IPC_TYPE_ACL)) {
+        if (ble_ll_conn_hs_acl_room_get()) {
             rxhdr->rxinfo.flags |= BLE_MBUF_HDR_F_CONN_CREDIT_INT;
         } else {
             alloc_rxpdu = false;
@@ -3858,9 +3895,10 @@ ble_ll_conn_rx_isr_end(uint8_t *rxbuf, struct ble_mbuf_hdr *rxhdr)
         if (ble_ll_conn_cth_flow_alloc_credit(connsm)) {
             rxhdr->rxinfo.flags |= BLE_MBUF_HDR_F_CONN_CREDIT;
         } else {
-#if MYNEWT_PKG_apache_mynewt_nimble__nimble_transport_common_hci_ipc
-            /* Need to return app buffer to pool since we won't use it */
-            hci_ipc_put(HCI_IPC_TYPE_ACL);
+#if BLE_LL_CONN_HS_ACL_ROOM
+            /* Need to return the transport room since we won't use it */
+            rxhdr->rxinfo.flags &= ~BLE_MBUF_HDR_F_CONN_CREDIT_INT;
+            ble_ll_conn_hs_acl_room_put();
 #endif
             alloc_rxpdu = false;
         }
@@ -3877,6 +3915,14 @@ ble_ll_conn_rx_isr_end(uint8_t *rxbuf, struct ble_mbuf_hdr *rxhdr)
     if (alloc_rxpdu) {
         rxpdu = ble_ll_rxpdu_alloc(rx_pyld_len + BLE_LL_PDU_HDR_LEN);
     }
+
+#if BLE_LL_CONN_HS_ACL_ROOM
+    /* PDU is not acked without a buffer, give its transport room back */
+    if (!rxpdu && (rxhdr->rxinfo.flags & BLE_MBUF_HDR_F_CONN_CREDIT_INT)) {
+        rxhdr->rxinfo.flags &= ~BLE_MBUF_HDR_F_CONN_CREDIT_INT;
+        ble_ll_conn_hs_acl_room_put();
+    }
+#endif
 
     /*
      * We should have a current connection state machine. If we dont, we just

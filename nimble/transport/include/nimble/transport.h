@@ -62,6 +62,14 @@ int ble_transport_to_hs_evt(void *buf);
 int ble_transport_to_hs_acl(struct os_mbuf *om);
 int ble_transport_to_hs_iso(struct os_mbuf *om);
 
+/* Room for ACL data packets to hs side, in a transport that provides the
+ * ble_transport_hs_acl_room API: get takes room for one packet (0 if there is
+ * none), the packet given to ble_transport_to_hs_acl() later uses it, and put
+ * gives back room taken for a packet that is not sent.
+ */
+int ble_transport_to_hs_acl_room_get(void);
+void ble_transport_to_hs_acl_room_put(void);
+
 #ifdef __cplusplus
 }
 #endif
