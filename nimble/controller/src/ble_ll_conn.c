@@ -1172,11 +1172,14 @@ ble_ll_conn_tx_pdu(struct ble_ll_conn_sm *connsm)
          * kinds of LL control PDU's. If none is enqueued, send empty pdu!
          *
          * In Slave role, we are allowed to send unencrypted packets until
-         * LL_ENC_RSP is sent.
+         * LL_ENC_RSP is sent, but not when encryption is paused (Core Vol 6,
+         * Part B, 5.1.3.2).
          */
         if (((connsm->enc_data.enc_state > CONN_ENC_S_ENCRYPTED) &&
              CONN_IS_CENTRAL(connsm)) ||
-            ((connsm->enc_data.enc_state > CONN_ENC_S_ENC_RSP_TO_BE_SENT) &&
+            (((connsm->enc_data.enc_state > CONN_ENC_S_ENC_RSP_TO_BE_SENT) ||
+              ((connsm->enc_data.enc_state == CONN_ENC_S_ENC_RSP_TO_BE_SENT) &&
+               connsm->flags.encrypt_paused)) &&
              CONN_IS_PERIPHERAL(connsm))) {
             if (!ble_ll_ctrl_enc_allowed_pdu_tx(pkthdr)) {
                 connsm->flags.empty_pdu_txd = 1;
@@ -3682,6 +3685,10 @@ ble_ll_conn_rx_data_pdu(struct os_mbuf *rxpdu, struct ble_mbuf_hdr *hdr)
      */
     if ((connsm->enc_data.enc_state > CONN_ENC_S_PAUSE_ENC_RSP_WAIT &&
          CONN_IS_CENTRAL(connsm)) ||
+        /* Encryption paused, LL_ENC_REQ sent (Core Vol 6, Part B, 5.1.3.2) */
+        ((connsm->enc_data.enc_state == CONN_ENC_S_ENC_RSP_WAIT) &&
+         connsm->flags.encrypt_paused && !connsm->flags.encrypted &&
+         CONN_IS_CENTRAL(connsm)) ||
         (connsm->enc_data.enc_state >= CONN_ENC_S_ENC_RSP_TO_BE_SENT &&
          CONN_IS_PERIPHERAL(connsm))) {
         if ((rxd_sn != connsm->last_rxd_sn) &&
@@ -4184,7 +4191,8 @@ ble_ll_conn_enqueue_pkt(struct ble_ll_conn_sm *connsm, struct os_mbuf *om,
                 /* If encryption has been paused, we don't want to send any packets from the
                  * TX queue, as they would go unencrypted.
                  */
-                if (connsm->enc_data.enc_state == CONN_ENC_S_PAUSED) {
+                if ((connsm->enc_data.enc_state == CONN_ENC_S_PAUSED) ||
+                    connsm->flags.encrypt_paused) {
                     lifo = 1;
                 }
                 break;

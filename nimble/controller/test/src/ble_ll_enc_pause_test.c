@@ -98,6 +98,9 @@ test_rx_air(struct ble_ll_conn_sm *connsm, uint8_t llid, const uint8_t *pyld,
                             sizeof(struct ble_mbuf_hdr));
     TEST_ASSERT_FATAL(om != NULL);
 
+    /* Room for the ACL header, as the PHY leaves it */
+    om->om_data += 4;
+
     hdr = BLE_MBUF_HDR_PTR(om);
     memset(hdr, 0, sizeof(*hdr));
     hdr->rxinfo.flags = BLE_MBUF_HDR_F_CRC_OK;
@@ -356,8 +359,76 @@ TEST_CASE_SELF(test_ll_enc_pause_periph_unsolicited_rsp)
     ble_ll_conn_end(connsm, BLE_ERR_CONN_TERM_LOCAL);
 }
 
+/*
+ * Peripheral host sends data while encryption is paused. Until encryption
+ * restarts, the peripheral shall only send the PDUs of the procedure, so its
+ * LL_ENC_RSP goes ahead of the data (Core Vol 6, Part B, 5.1.3.2).
+ */
+TEST_CASE_SELF(test_ll_enc_pause_periph_data_held)
+{
+    const uint8_t enc_req[1 + 22] = { BLE_LL_CTRL_ENC_REQ };
+    struct ble_ll_conn_sm *connsm;
+    struct os_mbuf *om;
+
+    connsm = test_conn_create(BLE_LL_CONN_ROLE_PERIPHERAL,
+                              CONN_ENC_S_ENCRYPTED);
+
+    test_rx_ctrl_air(connsm, BLE_LL_CTRL_PAUSE_ENC_REQ);
+    TEST_ASSERT_FATAL(test_tx(connsm) == BLE_LL_CTRL_PAUSE_ENC_RSP);
+
+    /* The host's data, during the pause */
+    om = os_msys_get_pkthdr(1, sizeof(struct ble_mbuf_hdr));
+    TEST_ASSERT_FATAL(om != NULL);
+    om->om_data[0] = 0xaa;
+    om->om_len = 1;
+    OS_MBUF_PKTHDR(om)->omp_len = 1;
+    ble_ll_conn_enqueue_pkt(connsm, om, BLE_LL_LLID_DATA_START, 1);
+
+    test_rx_ctrl_air(connsm, BLE_LL_CTRL_PAUSE_ENC_RSP);
+    TEST_ASSERT_FATAL(connsm->enc_data.enc_state == CONN_ENC_S_PAUSED);
+    test_rx_air(connsm, BLE_LL_LLID_CTRL, enc_req, sizeof(enc_req));
+
+    TEST_ASSERT(test_txq_peek(connsm) == BLE_LL_CTRL_ENC_RSP,
+                "data ahead of LL_ENC_RSP");
+
+    ble_ll_conn_end(connsm, BLE_ERR_CONN_TERM_LOCAL);
+}
+
+/*
+ * Central restarts encryption after a pause and receives data from the
+ * peripheral before LL_ENC_RSP: not allowed, the connection ends
+ * (Core Vol 6, Part B, 5.1.3.2).
+ */
+TEST_CASE_SELF(test_ll_enc_pause_central_data_before_enc_rsp)
+{
+    const uint8_t data[] = { 0xaa };
+    struct ble_ll_conn_sm *connsm;
+    uint16_t handle;
+
+    connsm = test_conn_create(BLE_LL_CONN_ROLE_CENTRAL, CONN_ENC_S_ENCRYPTED);
+    handle = connsm->conn_handle;
+
+    ble_ll_ctrl_proc_start(connsm, BLE_LL_CTRL_PROC_ENCRYPT);
+    TEST_ASSERT_FATAL(test_tx(connsm) == BLE_LL_CTRL_PAUSE_ENC_REQ);
+    test_rx_ctrl_air(connsm, BLE_LL_CTRL_PAUSE_ENC_RSP);
+    TEST_ASSERT_FATAL(test_tx(connsm) == BLE_LL_CTRL_PAUSE_ENC_RSP);
+    test_conn_event_end(connsm);
+    TEST_ASSERT_FATAL(test_tx(connsm) == BLE_LL_CTRL_ENC_REQ);
+    TEST_ASSERT_FATAL(connsm->enc_data.enc_state == CONN_ENC_S_ENC_RSP_WAIT);
+
+    test_rx_air(connsm, BLE_LL_LLID_DATA_START, data, sizeof(data));
+
+    TEST_ASSERT(ble_ll_conn_find_by_handle(handle) == NULL,
+                "data accepted before LL_ENC_RSP");
+    if (ble_ll_conn_find_by_handle(handle)) {
+        ble_ll_conn_end(connsm, BLE_ERR_CONN_TERM_LOCAL);
+    }
+}
+
 TEST_SUITE(ble_ll_enc_pause_test_suite)
 {
+    test_ll_enc_pause_periph_data_held();
+    test_ll_enc_pause_central_data_before_enc_rsp();
     test_ll_enc_pause_central_key_refresh();
     test_ll_enc_pause_periph_unsolicited_rsp();
     test_ll_enc_pause_central_dup_rsp();
