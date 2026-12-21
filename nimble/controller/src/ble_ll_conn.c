@@ -3878,6 +3878,20 @@ ble_ll_conn_rx_isr_end(uint8_t *rxbuf, struct ble_mbuf_hdr *rxhdr)
         rxpdu = ble_ll_rxpdu_alloc(rx_pyld_len + BLE_LL_PDU_HDR_LEN);
     }
 
+    /* PDU is not acked without a buffer, give its credits back */
+#if MYNEWT_PKG_apache_mynewt_nimble__nimble_transport_common_hci_ipc
+    if (!rxpdu && (rxhdr->rxinfo.flags & BLE_MBUF_HDR_F_CONN_CREDIT_INT)) {
+        rxhdr->rxinfo.flags &= ~BLE_MBUF_HDR_F_CONN_CREDIT_INT;
+        hci_ipc_put(HCI_IPC_TYPE_ACL);
+    }
+#endif
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_CTRL_TO_HOST_FLOW_CONTROL)
+    if (!rxpdu && (rxhdr->rxinfo.flags & BLE_MBUF_HDR_F_CONN_CREDIT)) {
+        rxhdr->rxinfo.flags &= ~BLE_MBUF_HDR_F_CONN_CREDIT;
+        ble_ll_conn_cth_flow_free_credit(connsm, 1);
+    }
+#endif
+
     /*
      * We should have a current connection state machine. If we dont, we just
      * hand the packet to the higher layer to count it.
