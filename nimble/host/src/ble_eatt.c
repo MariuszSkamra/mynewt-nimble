@@ -255,14 +255,6 @@ ble_eatt_l2cap_event_fn(struct ble_l2cap_event *event, void *arg)
             return BLE_HS_EENCRYPT;
         }
 
-        eatt = ble_eatt_find_by_conn_handle(event->accept.conn_handle);
-        if (eatt) {
-            /* For now we accept only one additional coc channel per ACL
-             * TODO: improve it
-             */
-            return BLE_HS_ENOMEM;
-        }
-
         eatt = ble_eatt_alloc();
         if (!eatt) {
             return BLE_HS_ENOMEM;
@@ -567,6 +559,39 @@ ble_eatt_start(uint16_t conn_handle)
     ble_npl_eventq_put(ble_hs_evq_get(), &eatt->setup_ev);
 }
 
+int
+ble_eatt_connect(uint16_t conn_handle, uint8_t chan_num)
+{
+    struct ble_gap_conn_desc desc;
+    struct ble_eatt *eatt;
+    int i;
+
+    if (chan_num == 0) {
+        return BLE_HS_EINVAL;
+    }
+
+    if (ble_gap_conn_find(conn_handle, &desc)) {
+        return BLE_HS_ENOTCONN;
+    }
+
+    /* Vol 3, Part F, 5.3.2: The channel shall be encrypted */
+    if (!desc.sec_state.encrypted) {
+        return BLE_HS_EENCRYPT;
+    }
+
+    for (i = 0; i < chan_num; i++) {
+        eatt = ble_eatt_alloc();
+        if (!eatt) {
+            break;
+        }
+
+        eatt->conn_handle = conn_handle;
+        ble_npl_eventq_put(ble_hs_evq_get(), &eatt->setup_ev);
+    }
+
+    return (i == 0) ? BLE_HS_ENOMEM : 0;
+}
+
 void
 ble_eatt_init(ble_eatt_att_rx_fn att_rx_cb)
 {
@@ -591,5 +616,13 @@ ble_eatt_init(ble_eatt_att_rx_fn att_rx_cb)
     ble_npl_event_init(&g_read_sup_cl_feat_ev, ble_gatt_eatt_read_cl_uuid, NULL);
 
     ble_eatt_att_rx_cb = att_rx_cb;
+}
+#else
+#include "host/ble_hs.h"
+
+int
+ble_eatt_connect(uint16_t conn_handle, uint8_t chan_num)
+{
+    return BLE_HS_ENOTSUP;
 }
 #endif

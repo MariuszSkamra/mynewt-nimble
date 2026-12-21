@@ -555,6 +555,22 @@ int ble_gattc_read_mult(uint16_t conn_handle, const uint16_t *handles,
 int ble_gattc_read_mult_var(uint16_t conn_handle, const uint16_t *handles,
                             uint8_t num_handles, ble_gatt_attr_mult_fn *cb,
                             void *cb_arg);
+
+/**
+ * Connects Enhanced ATT bearers on an encrypted connection, as many as
+ * channels are free, up to chan_num. The channels are connected one by
+ * one, in the background.
+ *
+ * @param conn_handle           The connection to connect the bearers on.
+ * @param chan_num              The number of bearers to connect.
+ *
+ * @return                      0 if at least one bearer is being connected;
+ *                              BLE_HS_EENCRYPT if the link is not encrypted;
+ *                              BLE_HS_ENOMEM if no channel is free;
+ *                              BLE_HS_ENOTSUP if EATT is disabled;
+ *                              other nonzero on failure.
+ */
+int ble_eatt_connect(uint16_t conn_handle, uint8_t chan_num);
 /**
  * Initiates GATT procedure: Write Without Response.  This function consumes
  * the supplied mbuf regardless of the outcome.
