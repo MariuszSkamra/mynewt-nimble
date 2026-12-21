@@ -1712,6 +1712,7 @@ ble_ll_scan_aux_rx_pkt_in(struct os_mbuf *rxpdu, struct ble_mbuf_hdr *rxhdr)
     struct ble_mbuf_hdr_rxinfo *rxinfo;
     struct ble_ll_scan_aux_data *aux;
     bool scan_duplicate = false;
+    bool scan_rsp;
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_PERIODIC_ADV)
     bool sync_check = false;
 #endif
@@ -1791,9 +1792,14 @@ ble_ll_scan_aux_rx_pkt_in(struct os_mbuf *rxpdu, struct ble_mbuf_hdr *rxhdr)
     }
 #endif
 
+    /* F_SCANNED may be already set by AUX_SCAN_RSP received after this PDU */
+    scan_rsp = !(rxinfo->flags & BLE_MBUF_HDR_F_SCAN_REQ_TXD) &&
+               (aux->flags & BLE_LL_SCAN_AUX_F_SCANNED);
+
     scan_duplicate = ble_ll_scan_get_filt_dups() &&
                      ble_ll_scan_dup_check_ext(addrd.adv_addr_type,
-                                               addrd.adv_addr, true, aux->adi);
+                                               addrd.adv_addr, true, aux->adi,
+                                               scan_rsp);
     if (!scan_duplicate) {
         rc = ble_ll_hci_ev_send_ext_adv_report_for_aux(rxpdu, rxhdr, aux,
                                                        &addrd);
@@ -1813,7 +1819,8 @@ ble_ll_scan_aux_rx_pkt_in(struct os_mbuf *rxpdu, struct ble_mbuf_hdr *rxhdr)
                 BLE_LL_ASSERT(!(rxinfo->flags & BLE_MBUF_HDR_F_AUX_PTR_WAIT));
                 if (ble_ll_scan_get_filt_dups()) {
                     ble_ll_scan_dup_update_ext(addrd.adv_addr_type,
-                                               addrd.adv_addr, true, aux->adi);
+                                               addrd.adv_addr, true, aux->adi,
+                                               scan_rsp);
                 }
                 if (aux->flags & BLE_LL_SCAN_AUX_F_SCANNED) {
                     ble_ll_scan_add_scan_rsp_adv(addrd.adv_addr,
@@ -1822,8 +1829,10 @@ ble_ll_scan_aux_rx_pkt_in(struct os_mbuf *rxpdu, struct ble_mbuf_hdr *rxhdr)
                 }
             }
         }
-    } else {
-        /* This is a duplicate, we don't want to scan it anymore */
+    } else if (!(rxinfo->flags & BLE_MBUF_HDR_F_SCAN_REQ_TXD)) {
+        /* This is a duplicate, we don't want to scan it anymore. After
+         * AUX_SCAN_REQ we continue, the scan response may not be a duplicate.
+         */
         aux->hci_state |= BLE_LL_SCAN_AUX_H_DONE;
     }
 

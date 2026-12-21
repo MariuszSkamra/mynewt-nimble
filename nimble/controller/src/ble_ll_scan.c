@@ -1867,7 +1867,7 @@ ble_ll_scan_dup_check_legacy(uint8_t addr_type, uint8_t *addr, uint8_t pdu_type)
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_EXT_ADV)
 int
 ble_ll_scan_dup_check_ext(uint8_t addr_type, uint8_t *addr, bool has_aux,
-                          uint16_t adi)
+                          uint16_t adi, bool scan_rsp)
 {
     struct ble_ll_scan_dup_entry *e;
     bool is_anon;
@@ -1893,7 +1893,11 @@ ble_ll_scan_dup_check_ext(uint8_t addr_type, uint8_t *addr, bool has_aux,
             e->flags = 0;
             e->adi = adi;
         } else {
-            rc = e->flags & BLE_LL_SCAN_DUP_F_ADV_REPORT_SENT;
+            /* Advertising and scan response reports are filtered
+             * separately (Vol 6, Part B, 4.4.3.5)
+             */
+            rc = e->flags & (scan_rsp ? BLE_LL_SCAN_DUP_F_SCAN_RSP_SENT :
+                                        BLE_LL_SCAN_DUP_F_ADV_REPORT_SENT);
         }
 
         ble_ll_scan_dup_move_to_head(e);
@@ -1916,7 +1920,7 @@ ble_ll_scan_dup_check_ext(uint8_t addr_type, uint8_t *addr, bool has_aux,
 
 int
 ble_ll_scan_dup_update_ext(uint8_t addr_type, uint8_t *addr, bool has_aux,
-                           uint16_t adi)
+                           uint16_t adi, bool scan_rsp)
 {
     struct ble_ll_scan_dup_entry *e;
     bool is_anon;
@@ -1935,7 +1939,11 @@ ble_ll_scan_dup_update_ext(uint8_t addr_type, uint8_t *addr, bool has_aux,
     e = TAILQ_FIRST(&g_scan_dup_list);
     BLE_LL_ASSERT(e && e->type == type && (is_anon || !memcmp(e->addr, addr, 6)));
 
+    /* Scan response comes after the advertising report of the same event */
     e->flags |= BLE_LL_SCAN_DUP_F_ADV_REPORT_SENT;
+    if (scan_rsp) {
+        e->flags |= BLE_LL_SCAN_DUP_F_SCAN_RSP_SENT;
+    }
 
     return 0;
 }

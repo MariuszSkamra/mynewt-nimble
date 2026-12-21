@@ -106,6 +106,26 @@ TEST_CASE_SELF(test_ll_scan_aux_ext_hdr_fields_exceed_hdr)
     TEST_ASSERT(test_scan_aux_rx_ext(pdu, sizeof(pdu)) < 0);
 }
 
+TEST_CASE_SELF(test_ll_scan_aux_dup_scan_rsp)
+{
+    uint8_t addr[BLE_DEV_ADDR_LEN] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0xc6 };
+    uint16_t adi = 0x1001;
+
+    /* Advertising and scan response reports are filtered separately */
+    TEST_ASSERT(!ble_ll_scan_dup_check_ext(1, addr, true, adi, false));
+    ble_ll_scan_dup_update_ext(1, addr, true, adi, false);
+    TEST_ASSERT(ble_ll_scan_dup_check_ext(1, addr, true, adi, false));
+
+    TEST_ASSERT(!ble_ll_scan_dup_check_ext(1, addr, true, adi, true));
+    ble_ll_scan_dup_update_ext(1, addr, true, adi, true);
+    TEST_ASSERT(ble_ll_scan_dup_check_ext(1, addr, true, adi, true));
+    TEST_ASSERT(ble_ll_scan_dup_check_ext(1, addr, true, adi, false));
+
+    /* New advertising data */
+    TEST_ASSERT(!ble_ll_scan_dup_check_ext(1, addr, true, adi + 1, false));
+    TEST_ASSERT(!ble_ll_scan_dup_check_ext(1, addr, true, adi + 1, true));
+}
+
 TEST_SUITE(ble_ll_scan_aux_test_suite)
 {
     test_scan_aux_init();
@@ -113,6 +133,7 @@ TEST_SUITE(ble_ll_scan_aux_test_suite)
     test_ll_scan_aux_ext_hdr_valid();
     test_ll_scan_aux_ext_hdr_len_exceeds_pdu();
     test_ll_scan_aux_ext_hdr_fields_exceed_hdr();
+    test_ll_scan_aux_dup_scan_rsp();
 }
 
 #else
