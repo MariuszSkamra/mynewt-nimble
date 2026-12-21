@@ -56,6 +56,7 @@ struct uart {
     int u_open;
     int u_fd;
     int u_tx_run;
+    int u_tx_char;
     int u_rx_char;
     hal_uart_rx_char u_rx_func;
     hal_uart_tx_char u_tx_func;
@@ -151,27 +152,34 @@ uart_transmit_char(struct uart *uart)
     int rc;
     char ch;
 
-    OS_ENTER_CRITICAL(sr);
-    rc = uart->u_tx_func(uart->u_func_arg);
-    if (rc < 0) {
-        /*
-         * No more data to send.
-         */
-        uart->u_tx_run = 0;
-        if (uart->u_tx_done) {
-            uart->u_tx_done(uart->u_func_arg);
+    if (uart->u_tx_char < 0) {
+        OS_ENTER_CRITICAL(sr);
+        rc = uart->u_tx_func(uart->u_func_arg);
+        if (rc < 0) {
+            /*
+             * No more data to send.
+             */
+            uart->u_tx_run = 0;
+            if (uart->u_tx_done) {
+                uart->u_tx_done(uart->u_func_arg);
+            }
+            OS_EXIT_CRITICAL(sr);
+            return 0;
         }
+        uart->u_tx_char = rc;
+        uart_log_data(uart, 1, rc);
         OS_EXIT_CRITICAL(sr);
-        return 0;
     }
-    ch = rc;
-    uart_log_data(uart, 1, ch);
-    OS_EXIT_CRITICAL(sr);
+
+    ch = uart->u_tx_char;
     rc = write(uart->u_fd, &ch, 1);
     if (rc <= 0) {
-        /* XXX EOF/error, what now? */
+        /* Not written, e.g. the pty is full. Keep the character and try
+         * again on the next poll.
+         */
         return -1;
     }
+    uart->u_tx_char = -1;
     return 0;
 }
 
@@ -195,8 +203,7 @@ uart_poller(void *arg)
 
             for (bytes = 0; bytes < UART_MAX_BYTES_PER_POLL; bytes++) {
                 didwork = 0;
-                if (uart->u_tx_run) {
-                    uart_transmit_char(uart);
+                if (uart->u_tx_run && !uart_transmit_char(uart)) {
                     didwork = 1;
                 }
                 if (uart->u_rx_char < 0) {
@@ -385,6 +392,7 @@ hal_uart_init_cbs(int port, hal_uart_tx_char tx_func, hal_uart_tx_done tx_done,
     uart->u_tx_done = tx_done;
     uart->u_rx_func = rx_func;
     uart->u_func_arg = arg;
+    uart->u_tx_char = -1;
     uart->u_rx_char = -1;
 
     if (!uart_poller_running) {
