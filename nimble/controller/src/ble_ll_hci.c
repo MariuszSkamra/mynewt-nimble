@@ -388,6 +388,8 @@ int
 ble_ll_hci_chk_phy_masks(uint8_t all_phys, uint8_t tx_phys, uint8_t rx_phys,
                          uint8_t *txphy, uint8_t *rxphy)
 {
+    uint8_t supp_phys;
+
     /* Check for RFU */
     if ((tx_phys & ~BLE_HCI_LE_PHY_PREF_MASK_ALL) ||
                     (rx_phys & ~BLE_HCI_LE_PHY_PREF_MASK_ALL)) {
@@ -412,14 +414,22 @@ ble_ll_hci_chk_phy_masks(uint8_t all_phys, uint8_t tx_phys, uint8_t rx_phys,
         return BLE_ERR_UNSUPPORTED;
     }
 #endif
-    /* Set the default PHY preferences */
+    /* No preference means any PHY the controller supports */
+    supp_phys = BLE_HCI_LE_PHY_1M_PREF_MASK;
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_LE_2M_PHY)
+    supp_phys |= BLE_HCI_LE_PHY_2M_PREF_MASK;
+#endif
+#if MYNEWT_VAL(BLE_LL_CFG_FEAT_LE_CODED_PHY)
+    supp_phys |= BLE_HCI_LE_PHY_CODED_PREF_MASK;
+#endif
+
     if (all_phys & BLE_HCI_LE_PHY_NO_TX_PREF_MASK) {
-        tx_phys = BLE_HCI_LE_PHY_PREF_MASK_ALL;
+        tx_phys = supp_phys;
     }
     *txphy = tx_phys;
 
     if (all_phys & BLE_HCI_LE_PHY_NO_RX_PREF_MASK) {
-        rx_phys = BLE_HCI_LE_PHY_PREF_MASK_ALL;
+        rx_phys = supp_phys;
     }
     *rxphy = rx_phys;
 
