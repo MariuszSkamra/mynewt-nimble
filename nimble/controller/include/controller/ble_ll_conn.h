@@ -293,6 +293,9 @@ struct ble_ll_conn_sm
     uint32_t ce_end_time;   /* cputime at which connection event should end */
     uint32_t terminate_timeout;
     uint32_t last_scheduled;
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+    uint8_t big_skip_wait;  /* BIG events before the next one skipped for us */
+#endif
 
     /* Connection timing */
     uint16_t conn_itvl;

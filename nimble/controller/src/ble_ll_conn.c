@@ -2109,6 +2109,9 @@ ble_ll_conn_sm_new(struct ble_ll_conn_sm *connsm)
     connsm->reject_reason = BLE_ERR_SUCCESS;
     connsm->conn_rssi = BLE_LL_CONN_UNKNOWN_RSSI;
     connsm->inita_identity_used = 0;
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+    connsm->big_skip_wait = 0;
+#endif
 
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_ENHANCED_CONN_UPDATE)
     connsm->subrate_base_event = 0;

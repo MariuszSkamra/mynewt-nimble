@@ -891,31 +891,7 @@ ble_ll_sched_adv_resched_pdu(struct ble_ll_sched_item *sch)
     return rc;
 }
 
-#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
-int
-ble_ll_sched_iso_big(struct ble_ll_sched_item *sch, int first, int fixed)
-{
-    os_sr_t sr;
-    int rc;
-
-    OS_ENTER_CRITICAL(sr);
-
-    if (first && !fixed) {
-        rc = ble_ll_sched_insert(sch, BLE_LL_SCHED_MAX_DELAY_ANY, preempt_none);
-    } else {
-        /* Another BIG's event can't be preempted: this one is skipped */
-        rc = ble_ll_sched_insert(sch, 0, preempt_any_except_big);
-    }
-
-    OS_EXIT_CRITICAL(sr);
-
-    ble_ll_sched_restart();
-
-    return rc;
-}
-#endif /* BLE_LL_ISO_BROADCASTER */
-
-#if MYNEWT_VAL(BLE_LL_ISO_BROADCAST_SYNC)
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER) || MYNEWT_VAL(BLE_LL_ISO_BROADCAST_SYNC)
 static int
 preempt_any_except_starving_conn(struct ble_ll_sched_item *sch,
                                  struct ble_ll_sched_item *item)
@@ -934,7 +910,76 @@ preempt_any_except_starving_conn(struct ble_ll_sched_item *sch,
 
     return 1;
 }
+#endif
 
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCASTER)
+/* BIG events not skipped for a starving connection after one that was */
+#define BLE_LL_SCHED_BIG_SKIP_WAIT  (4)
+
+static int
+preempt_any_except_starving_conn_limited(struct ble_ll_sched_item *sch,
+                                         struct ble_ll_sched_item *item)
+{
+#if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL) || MYNEWT_VAL(BLE_LL_ROLE_CENTRAL)
+    struct ble_ll_conn_sm *connsm;
+#endif
+
+    if (preempt_any_except_starving_conn(sch, item)) {
+        return 1;
+    }
+
+#if MYNEWT_VAL(BLE_LL_ROLE_PERIPHERAL) || MYNEWT_VAL(BLE_LL_ROLE_CENTRAL)
+    if (item->sched_type == BLE_LL_SCHED_TYPE_CONN) {
+        connsm = item->cb_arg;
+        /* No limit until established: that is six connection intervals only */
+        if (connsm->conn_state == BLE_LL_CONN_STATE_CREATED) {
+            return 0;
+        }
+        if (connsm->big_skip_wait) {
+            connsm->big_skip_wait--;
+            return 1;
+        }
+        connsm->big_skip_wait = BLE_LL_SCHED_BIG_SKIP_WAIT;
+    }
+#endif
+
+    return 0;
+}
+
+int
+ble_ll_sched_iso_big(struct ble_ll_sched_item *sch, int first, int fixed)
+{
+    uint32_t start_time;
+    os_sr_t sr;
+    int rc;
+
+    start_time = sch->start_time;
+
+    OS_ENTER_CRITICAL(sr);
+
+    if (first && !fixed) {
+        rc = ble_ll_sched_insert(sch, BLE_LL_SCHED_MAX_DELAY_ANY, preempt_none);
+    } else {
+        /* Another BIG's event can't be preempted, and a starving connection's
+         * event only sometimes: this one is skipped
+         */
+        rc = ble_ll_sched_insert(sch, 0,
+                                 preempt_any_except_starving_conn_limited);
+        if (rc) {
+            /* The time of the skipped event is still needed */
+            sch->start_time = start_time;
+        }
+    }
+
+    OS_EXIT_CRITICAL(sr);
+
+    ble_ll_sched_restart();
+
+    return rc;
+}
+#endif /* BLE_LL_ISO_BROADCASTER */
+
+#if MYNEWT_VAL(BLE_LL_ISO_BROADCAST_SYNC)
 int
 ble_ll_sched_iso_big_sync(struct ble_ll_sched_item *sch)
 {
