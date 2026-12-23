@@ -34,6 +34,7 @@
 int ble_ll_utils_verify_aa(uint32_t aa);
 uint32_t ble_ll_utils_calc_aa(void);
 uint32_t ble_ll_utils_calc_seed_aa(void);
+int ble_ll_utils_verify_seed_aa_pair(uint32_t seed_aa1, uint32_t seed_aa2);
 uint32_t ble_ll_utils_calc_big_aa(uint32_t seed_aa, uint32_t n);
 
 uint8_t ble_ll_utils_chan_map_remap(const uint8_t *chan_map, uint8_t remap_index);

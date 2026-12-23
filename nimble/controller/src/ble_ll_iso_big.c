@@ -771,6 +771,27 @@ ble_ll_iso_big_event_sched_cb(struct ble_ll_sched_item *sch)
     return BLE_LL_SCHED_STATE_RUNNING;
 }
 
+static bool
+big_seed_aa_is_valid(struct ble_ll_iso_big *big, uint32_t seed_aa)
+{
+    struct ble_ll_iso_big *other;
+    int idx;
+
+    for (idx = 0; idx < BIG_POOL_SIZE; idx++) {
+        other = &big_pool[idx];
+        if ((other == big) || (other->handle == BIG_HANDLE_INVALID)) {
+            continue;
+        }
+
+        /* 16 LSB of all Access Addresses of a BIG are those of its seed */
+        if (!ble_ll_utils_verify_seed_aa_pair(seed_aa, other->ctrl_aa)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static int
 ble_ll_iso_big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bis,
                       struct big_params *bp)
@@ -939,6 +960,10 @@ ble_ll_iso_big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bis,
         rc = 0;
 
         seed_aa = ble_ll_utils_calc_seed_aa();
+        if (!big_seed_aa_is_valid(big, seed_aa)) {
+            continue;
+        }
+
         big->ctrl_aa = ble_ll_utils_calc_big_aa(seed_aa, 0);
 
         if (!ble_ll_utils_verify_aa(big->ctrl_aa)) {

@@ -187,6 +187,15 @@ ble_ll_utils_calc_seed_aa(void)
     return seed_aa;
 }
 
+/* SAA15-0 of two BIGs shall differ in at least two bits (Core 7.0, Vol 6,
+ * Part B, 2.1.2)
+ */
+int
+ble_ll_utils_verify_seed_aa_pair(uint32_t seed_aa1, uint32_t seed_aa2)
+{
+    return __builtin_popcount((seed_aa1 ^ seed_aa2) & 0xffff) >= 2;
+}
+
 uint32_t
 ble_ll_utils_calc_big_aa(uint32_t seed_aa, uint32_t n)
 {

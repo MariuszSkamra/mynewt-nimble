@@ -97,7 +97,22 @@ TEST_CASE_SELF(ble_ll_aa_test_1)
     TEST_ASSERT(aa == 0x87472493);
 }
 
+/* SAA15-0 of two BIGs differ in at least two bits */
+TEST_CASE_SELF(ble_ll_aa_test_seed_aa_pair)
+{
+    TEST_ASSERT(!ble_ll_utils_verify_seed_aa_pair(0x78e52493, 0x78e52493));
+    /* Only the 16 LSB count */
+    TEST_ASSERT(!ble_ll_utils_verify_seed_aa_pair(0x78e52493, 0x99ac2493));
+    /* One bit */
+    TEST_ASSERT(!ble_ll_utils_verify_seed_aa_pair(0x99acb6f3, 0x7988b6fb));
+    TEST_ASSERT(!ble_ll_utils_verify_seed_aa_pair(0x78e52493, 0x78e5a493));
+    /* Two bits */
+    TEST_ASSERT(ble_ll_utils_verify_seed_aa_pair(0x78e52493, 0x78e52490));
+    TEST_ASSERT(ble_ll_utils_verify_seed_aa_pair(0x78e52493, 0x78e5a492));
+}
+
 TEST_SUITE(ble_ll_aa_test_suite)
 {
     ble_ll_aa_test_1();
+    ble_ll_aa_test_seed_aa_pair();
 }
