@@ -3402,7 +3402,10 @@ ble_ll_conn_send_connect_req(struct os_mbuf *rxpdu,
 
     rc = ble_ll_sched_next_time(&sch_next);
     if (rc) {
-        conn_req_us = rxhdr->rem_usecs + ble_ll_pdu_us(34, phy_mode);
+        /* beg_cputime is the start of the received PDU */
+        conn_req_us = rxhdr->rem_usecs +
+                      ble_ll_pdu_us(rxpdu->om_data[1], phy_mode) +
+                      BLE_LL_IFS + ble_ll_pdu_us(34, phy_mode);
 #if MYNEWT_VAL(BLE_LL_CFG_FEAT_LL_EXT_ADV)
         if (ext) {
             conn_req_us += BLE_LL_IFS + ble_ll_pdu_us(14, phy_mode);
