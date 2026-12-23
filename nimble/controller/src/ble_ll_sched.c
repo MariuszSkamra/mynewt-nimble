@@ -88,12 +88,14 @@ static struct ble_ll_sched_css g_ble_ll_sched_css = {
 static TAILQ_HEAD(ll_sched_qhead, ble_ll_sched_item) g_ble_ll_sched_q;
 static uint8_t g_ble_ll_sched_q_head_changed;
 
+#if MYNEWT_VAL(BLE_LL_DTM)
 static int
 preempt_any(struct ble_ll_sched_item *sch,
             struct ble_ll_sched_item *item)
 {
     return 1;
 }
+#endif
 
 static int
 preempt_none(struct ble_ll_sched_item *sch,
@@ -107,6 +109,11 @@ preempt_any_except_conn(struct ble_ll_sched_item *sch,
                         struct ble_ll_sched_item *item)
 {
     BLE_LL_ASSERT(sch->sched_type == BLE_LL_SCHED_TYPE_CONN);
+
+    /* BIG event can't be preempted: connection event is skipped */
+    if (item->sched_type == BLE_LL_SCHED_TYPE_BIG) {
+        return 0;
+    }
 
     if (item->sched_type == BLE_LL_SCHED_TYPE_BIG_SYNC) {
         return ble_ll_conn_is_starving(sch->cb_arg);
@@ -660,7 +667,7 @@ ble_ll_sched_conn_periph_new(struct ble_ll_conn_sm *connsm)
 
     OS_ENTER_CRITICAL(sr);
 
-    rc = ble_ll_sched_insert(sch, 0, preempt_any);
+    rc = ble_ll_sched_insert(sch, 0, preempt_any_except_big);
 
     OS_EXIT_CRITICAL(sr);
 
